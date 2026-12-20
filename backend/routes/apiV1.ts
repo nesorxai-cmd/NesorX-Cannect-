@@ -1143,9 +1143,18 @@ export function createApiV1Router(): Router {
     }
 
     const now = new Date().toISOString();
+    const stripLargeDataUrl = (val?: string) =>
+      val && val.startsWith('data:image/') && val.length > 2048 ? '' : val || '';
     const snapshot = {
-      profile: existing.profile,
-      business: existing.business,
+      profile: {
+        ...existing.profile,
+        profileImage: stripLargeDataUrl(existing.profile.profileImage),
+        coverImage: stripLargeDataUrl(existing.profile.coverImage),
+      },
+      business: {
+        ...existing.business,
+        businessLogo: stripLargeDataUrl(existing.business.businessLogo),
+      },
       contact: existing.contact,
       socialLinks: existing.socialLinks,
       sections: existing.sections,
@@ -1153,10 +1162,14 @@ export function createApiV1Router(): Router {
       theme: existing.theme,
     };
 
+    const allowedStatuses = new Set(['draft', 'published', 'unpublished', 'archived']);
     const updated = store.mutate((draft) => {
       const idx = draft.cards.findIndex((c) => c.id === cardId);
       const curr = draft.cards[idx];
-      const nextStatus = req.body?.status || curr.status;
+      const requestedStatus = req.body?.status;
+      const nextStatus: DigitalCard['status'] = allowedStatuses.has(requestedStatus)
+        ? requestedStatus
+        : curr.status;
       const nextCard: DigitalCard = {
         ...curr,
         slug: nextSlug,
@@ -1193,6 +1206,43 @@ export function createApiV1Router(): Router {
     res.json({ card: updated });
   });
 
+  // One-click owner status toggle (publish / unpublish / draft) without full-payload version race
+  router.patch('/cards/:id/status', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const cardId = req.params.id;
+    const schema = z.object({
+      status: z.enum(['draft', 'published', 'unpublished', 'archived']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid card status.' });
+      return;
+    }
+
+    const existing = store.read().cards.find((c) => c.id === cardId);
+    if (!existing) {
+      res.status(404).json({ error: 'Card not found.' });
+      return;
+    }
+    if (existing.ownerId !== user.id) {
+      res.status(403).json({ error: 'You do not have permission to update this card.' });
+      return;
+    }
+
+    const updated = store.mutate((draft) => {
+      const target = draft.cards.find((c) => c.id === cardId);
+      if (!target) return null;
+      target.status = parsed.data.status;
+      target.isPublic = parsed.data.status === 'published';
+      target.updatedAt = new Date().toISOString();
+      target.version += 1;
+      return target;
+    });
+
+    recordAudit(user.id, user.role, `card.status_${parsed.data.status}`, 'digital_card', cardId, 'success');
+    res.json({ card: updated });
+  });
+
   router.delete('/cards/:id', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     const cardId = req.params.id;
@@ -1210,6 +1260,115 @@ export function createApiV1Router(): Router {
     });
     recordAudit(user.id, user.role, 'card.deleted', 'digital_card', cardId, 'success');
     res.json({ ok: true });
+  });
+
+  // Restore/hydrate cards from persistent Firestore cloud backup back into server store after app updates
+  router.post('/cards/sync', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
+    const incomingList = Array.isArray(req.body?.cards) ? (req.body.cards as DigitalCard[]).slice(0, 100) : [];
+    if (incomingList.length === 0) {
+      res.json({ synced: 0, cards: store.read().cards.filter((c) => isAdminUser || c.ownerId === user.id) });
+      return;
+    }
+
+    let synced = 0;
+    store.mutate((draft) => {
+      for (const raw of incomingList) {
+        if (!raw || typeof raw.id !== 'string' || typeof raw.slug !== 'string') continue;
+        const cleanId = raw.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        const cleanSlug = normalizeSlug(raw.slug);
+        if (!cleanId || cleanSlug.length < 3) continue;
+
+        const existingById = draft.cards.find((c) => c.id === cleanId);
+        if (existingById) {
+          if (existingById.ownerId !== user.id && !isAdminUser) continue;
+          const incomingMs = Date.parse(raw.updatedAt || '') || 0;
+          const existingMs = Date.parse(existingById.updatedAt || '') || 0;
+          if (incomingMs >= existingMs) {
+            const status = ['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
+              ? raw.status
+              : existingById.status;
+            Object.assign(existingById, {
+              ...existingById,
+              slug: cleanSlug,
+              title: (raw.title || existingById.title).slice(0, 160),
+              status,
+              isPublic: status === 'published',
+              templateId: raw.templateId || existingById.templateId,
+              language: raw.language || existingById.language,
+              profile: raw.profile
+                ? {
+                    ...existingById.profile,
+                    ...raw.profile,
+                    profileImage: raw.profile.profileImage || existingById.profile.profileImage,
+                    coverImage: raw.profile.coverImage || existingById.profile.coverImage,
+                  }
+                : existingById.profile,
+              business: raw.business
+                ? {
+                    ...existingById.business,
+                    ...raw.business,
+                    businessLogo: raw.business.businessLogo || existingById.business.businessLogo,
+                  }
+                : existingById.business,
+              contact: raw.contact || existingById.contact,
+              socialLinks: Array.isArray(raw.socialLinks) ? raw.socialLinks.slice(0, 30) : existingById.socialLinks,
+              sections: Array.isArray(raw.sections) ? raw.sections.slice(0, 30) : existingById.sections,
+              theme: raw.theme || existingById.theme,
+              version: Math.max(existingById.version, Number(raw.version) || 1),
+              updatedAt: raw.updatedAt || new Date().toISOString(),
+            });
+            synced += 1;
+          }
+          continue;
+        }
+
+        const slugConflict = draft.cards.find((c) => c.slug === cleanSlug);
+        const finalSlug =
+          slugConflict && slugConflict.ownerId !== user.id && !isAdminUser
+            ? `${cleanSlug.slice(0, 50)}-${cleanId.slice(-4).toLowerCase()}`
+            : cleanSlug;
+        const status = ['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
+          ? raw.status
+          : 'draft';
+        const restoredCard: DigitalCard = {
+          id: cleanId,
+          ownerId: isAdminUser && raw.ownerId ? String(raw.ownerId).slice(0, 128) : user.id,
+          ownerEmail: raw.ownerEmail ? String(raw.ownerEmail).slice(0, 120) : user.email,
+          slug: finalSlug,
+          title: (raw.title || raw.profile?.fullName || 'Digital Card').slice(0, 160),
+          status,
+          isPublic: status === 'published',
+          templateId: raw.templateId || 'orange-tech',
+          language: raw.language || 'en',
+          profile: raw.profile || { fullName: 'Card Owner', jobTitle: '', bio: '' },
+          business: raw.business || { businessName: '', category: 'individual', address: '' },
+          contact: raw.contact || { phone: '', whatsapp: '', email: user.email },
+          socialLinks: Array.isArray(raw.socialLinks) ? raw.socialLinks.slice(0, 30) : [],
+          sections: Array.isArray(raw.sections) ? raw.sections.slice(0, 30) : [],
+          theme: raw.theme || {
+            backgroundColor: '#0C0C0D',
+            surfaceColor: '#151518',
+            textColor: '#FFFFFF',
+            accentColor: '#FF4D00',
+            borderRadius: 'lg',
+            buttonStyle: 'solid',
+            fontScale: 'standard',
+          },
+          version: Math.max(1, Number(raw.version) || 1),
+          versions: [],
+          createdAt: raw.createdAt || new Date().toISOString(),
+          updatedAt: raw.updatedAt || new Date().toISOString(),
+          analytics: raw.analytics,
+        };
+        draft.cards.push(restoredCard);
+        synced += 1;
+      }
+    });
+
+    const visibleCards = store.read().cards.filter((c) => isAdminUser || c.ownerId === user.id);
+    res.json({ synced, cards: visibleCards });
   });
 
   // Customer Orders (Physical cards are one-time purchases)
@@ -1557,7 +1716,13 @@ export function createApiV1Router(): Router {
   });
 
   router.get('/admin/cards', requireAuth, requireAdmin('cards.read'), (_req, res) => {
-    res.json({ cards: store.read().cards });
+    const db = store.read();
+    const userEmailById = new Map(db.users.map((u) => [u.id, u.email]));
+    const cardsWithOwner = db.cards.map((c) => ({
+      ...c,
+      ownerEmail: c.ownerEmail || userEmailById.get(c.ownerId) || undefined,
+    }));
+    res.json({ cards: cardsWithOwner });
   });
 
   router.patch('/admin/cards/:id/status', requireAuth, requireAdmin('cards.publish'), (req: AuthenticatedRequest, res) => {

@@ -7,38 +7,395 @@
       "properties": {
         "uid": {
           "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9._-]+$",
           "description": "Firebase Authentication user UID."
         },
         "email": {
           "type": "string",
+          "maxLength": 120,
           "description": "Verified email address."
         },
         "fullName": {
           "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
           "description": "Display name."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Optional phone or WhatsApp number."
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional business name."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "hi"],
+          "description": "Preferred UI language."
         },
         "avatarUrl": {
           "type": "string",
-          "description": "Optional profile image URL."
+          "maxLength": 512,
+          "description": "Optional HTTPS profile image URL."
         },
         "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Document creation timestamp."
+          "description": "Server creation timestamp."
         },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Last profile update timestamp."
+          "description": "Server update timestamp."
         }
       },
       "required": ["uid", "email", "fullName", "createdAt", "updatedAt"]
+    },
+    "DigitalCard": {
+      "title": "Digital Card",
+      "description": "Persistent cloud digital business card metadata synced across updates and devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "appOwnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published", "unpublished", "expired", "archived"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "templateId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "hi", "bilingual"]
+        },
+        "profile": {
+          "type": "object",
+          "description": "Compact card owner profile fields (large base64 images live in assets subcollection)."
+        },
+        "business": {
+          "type": "object",
+          "description": "Compact business identity fields."
+        },
+        "contact": {
+          "type": "object",
+          "description": "Public card contact details."
+        },
+        "socialLinks": {
+          "type": "array",
+          "description": "Bounded list of up to 30 social links."
+        },
+        "sections": {
+          "type": "array",
+          "description": "Bounded list of up to 30 custom card sections."
+        },
+        "theme": {
+          "type": "object",
+          "description": "Card visual theme settings."
+        },
+        "hasProfileAsset": {
+          "type": "boolean"
+        },
+        "hasCoverAsset": {
+          "type": "boolean"
+        },
+        "hasLogoAsset": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "number"
+        },
+        "analytics": {
+          "type": "object"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "ownerEmail",
+        "appOwnerId",
+        "slug",
+        "title",
+        "status",
+        "isPublic",
+        "templateId",
+        "language",
+        "profile",
+        "business",
+        "contact",
+        "socialLinks",
+        "sections",
+        "theme",
+        "version",
+        "createdAtIso",
+        "updatedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CardAsset": {
+      "title": "Card Media Asset",
+      "description": "Compressed image data URL stored separately from card metadata to keep reads fast and under Firestore limits.",
+      "type": "object",
+      "properties": {
+        "slot": {
+          "type": "string",
+          "enum": ["profile", "cover", "logo"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 920000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["slot", "ownerUid", "dataUrl", "updatedAt"]
+    },
+    "CardMessage": {
+      "title": "Card Direct Message",
+      "description": "Private inquiry sent directly from a public digital card to its owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "cardId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cardSlug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "cardTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "appOwnerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "senderPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 30
+        },
+        "senderEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "cardId",
+        "cardSlug",
+        "cardTitle",
+        "ownerUid",
+        "appOwnerId",
+        "senderName",
+        "senderPhone",
+        "message",
+        "read",
+        "createdAtIso",
+        "createdAt"
+      ]
+    },
+    "OrderRecord": {
+      "title": "Physical Card Order",
+      "description": "Cloud backup of hardware card orders.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "quantity": { "type": "number" },
+        "unitPriceMinor": { "type": "number" },
+        "totalPriceMinor": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "status": { "type": "string", "maxLength": 40 },
+        "paymentStatus": { "type": "string", "maxLength": 40 },
+        "shippingAddress": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "history": { "type": "array" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "updatedAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "customerId",
+        "customerName",
+        "productId",
+        "productName",
+        "quantity",
+        "unitPriceMinor",
+        "totalPriceMinor",
+        "currency",
+        "status",
+        "paymentStatus",
+        "shippingAddress",
+        "history",
+        "createdAtIso",
+        "updatedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "Support Ticket",
+      "description": "Cloud backup of customer support tickets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 40 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "subject": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "status": { "type": "string", "maxLength": 40 },
+        "replies": { "type": "array" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "updatedAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "customerId",
+        "customerName",
+        "category",
+        "priority",
+        "subject",
+        "description",
+        "status",
+        "replies",
+        "createdAtIso",
+        "updatedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user identity profile readable and writable only by the owning authenticated user."
+      "description": "Private user identity profile readable and writable only by the owning authenticated user (and readable by admin)."
+    },
+    "/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/DigitalCard" },
+      "description": "Digital business card records; published public cards are readable by anyone, mutations restricted to owner or admin."
+    },
+    "/cards/{cardId}/assets/{slot}": {
+      "schema": { "$ref": "#/entities/CardAsset" },
+      "description": "Card image assets (profile, cover, logo) gated by parent card visibility and ownership."
+    },
+    "/cards/{cardId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CardMessage" },
+      "description": "Direct inquiries sent to a published card owner; only owner and admin can read/manage."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Customer hardware orders persisted across updates; owner and admin access only."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets persisted across updates; owner and admin access only."
     }
   }
 }

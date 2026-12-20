@@ -2,7 +2,20 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // ── Helper Functions ──────────────────────────────────────────────
+    // ── Global Safety Net (Default Deny) ──────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Helper Primitives ─────────────────────────────────────────────
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
@@ -17,55 +30,354 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
-    function hasOnlyAllowedFields(data, fields) {
-      return data.keys().hasOnly(fields);
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9._-]+$');
     }
 
     function isValidUrl(val) {
-      return val is string && (val == '' || val.matches('^https://.*'));
+      return val is string && val.size() <= 512 && (val == '' || val.matches('^https://.*'));
     }
 
+    function isValidCardStatus(status) {
+      return status in ['draft', 'published', 'unpublished', 'expired', 'archived'];
+    }
+
+    function getCard(cardId) {
+      return get(/databases/$(database)/documents/cards/$(cardId));
+    }
+
+    // ── Validation Blueprints ─────────────────────────────────────────
     function isValidUserProfile(data, userId) {
-      return hasOnlyAllowedFields(data, ['uid', 'email', 'fullName', 'avatarUrl', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'businessName', 'preferredLanguage', 'avatarUrl', 'createdAt', 'updatedAt'])
         && data.uid == userId
         && data.email is string && data.email.size() > 3 && data.email.size() <= 120
         && data.email == request.auth.token.email
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 120))
+        && (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'hi'])
         && (!('avatarUrl' in data) || isValidUrl(data.avatarUrl))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCard(data, cardId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerEmail', 'appOwnerId', 'slug', 'title',
+          'status', 'isPublic', 'templateId', 'language',
+          'profile', 'business', 'contact', 'socialLinks', 'sections', 'theme',
+          'version', 'createdAtIso', 'updatedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerEmail', 'appOwnerId', 'slug', 'title',
+          'status', 'isPublic', 'templateId', 'language',
+          'profile', 'business', 'contact', 'socialLinks', 'sections', 'theme',
+          'hasProfileAsset', 'hasCoverAsset', 'hasLogoAsset',
+          'version', 'analytics', 'createdAtIso', 'updatedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.id == cardId
+        && isValidUid(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() > 3 && data.ownerEmail.size() <= 120
+        && data.appOwnerId is string && data.appOwnerId.size() >= 1 && data.appOwnerId.size() <= 128
+        && data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 64 && data.slug.matches('^[a-z0-9-]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isValidCardStatus(data.status)
+        && data.isPublic is bool
+        && data.isPublic == (data.status == 'published')
+        && data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64
+        && data.language in ['en', 'hi', 'bilingual']
+        && data.profile is map
+        && data.business is map
+        && data.contact is map
+        && data.socialLinks is list && data.socialLinks.size() <= 30
+        && data.sections is list && data.sections.size() <= 30
+        && data.theme is map
+        && (!('hasProfileAsset' in data) || data.hasProfileAsset is bool)
+        && (!('hasCoverAsset' in data) || data.hasCoverAsset is bool)
+        && (!('hasLogoAsset' in data) || data.hasLogoAsset is bool)
+        && data.version is number && data.version >= 1
+        && (!('analytics' in data) || data.analytics is map)
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64
+        && data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCardAsset(data, slot, expectedOwnerUid) {
+      return data.keys().hasAll(['slot', 'ownerUid', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['slot', 'ownerUid', 'dataUrl', 'updatedAt'])
+        && data.slot == slot
+        && slot in ['profile', 'cover', 'logo']
+        && data.ownerUid == expectedOwnerUid
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 24
+        && data.dataUrl.size() <= 920000
+        && (
+          data.dataUrl[0:23] == 'data:image/jpeg;base64,' ||
+          data.dataUrl[0:22] == 'data:image/jpg;base64,' ||
+          data.dataUrl[0:22] == 'data:image/png;base64,' ||
+          data.dataUrl[0:23] == 'data:image/webp;base64,' ||
+          data.dataUrl[0:23] == 'data:image/avif;base64,'
+        )
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCardMessage(data, cardId, messageId, expectedOwnerUid) {
+      return data.keys().hasAll([
+          'id', 'cardId', 'cardSlug', 'cardTitle', 'ownerUid', 'appOwnerId',
+          'senderName', 'senderPhone', 'message', 'read', 'createdAtIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'cardId', 'cardSlug', 'cardTitle', 'ownerUid', 'appOwnerId',
+          'senderName', 'senderPhone', 'senderEmail', 'message', 'read', 'createdAtIso', 'createdAt'
+        ])
+        && data.id == messageId
+        && data.cardId == cardId
+        && data.cardSlug is string && data.cardSlug.size() >= 3 && data.cardSlug.size() <= 64
+        && data.cardTitle is string && data.cardTitle.size() >= 1 && data.cardTitle.size() <= 160
+        && data.ownerUid == expectedOwnerUid
+        && data.appOwnerId is string && data.appOwnerId.size() >= 1 && data.appOwnerId.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderPhone is string && data.senderPhone.size() >= 6 && data.senderPhone.size() <= 30
+        && (!('senderEmail' in data) || (data.senderEmail is string && data.senderEmail.size() <= 120))
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.read is bool
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOrderRecord(data, orderId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'customerId', 'customerName', 'productId', 'productName',
+          'quantity', 'unitPriceMinor', 'totalPriceMinor', 'currency', 'status',
+          'paymentStatus', 'shippingAddress', 'history', 'createdAtIso', 'updatedAtIso',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'customerId', 'customerName', 'productId', 'productName',
+          'quantity', 'unitPriceMinor', 'totalPriceMinor', 'currency', 'status',
+          'paymentStatus', 'shippingAddress', 'notes', 'history', 'createdAtIso', 'updatedAtIso',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == orderId
+        && isValidUid(data.ownerUid)
+        && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 1000
+        && data.unitPriceMinor is number && data.unitPriceMinor >= 0
+        && data.totalPriceMinor is number && data.totalPriceMinor >= 0
+        && data.currency == 'INR'
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 40
+        && data.paymentStatus is string && data.paymentStatus.size() >= 1 && data.paymentStatus.size() <= 40
+        && data.shippingAddress is string && data.shippingAddress.size() >= 5 && data.shippingAddress.size() <= 500
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.history is list && data.history.size() <= 50
+        && data.createdAtIso is string && data.createdAtIso.size() <= 64
+        && data.updatedAtIso is string && data.updatedAtIso.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'customerId', 'customerName', 'category', 'priority',
+          'subject', 'description', 'status', 'replies', 'createdAtIso', 'updatedAtIso',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'customerId', 'customerName', 'category', 'priority',
+          'subject', 'description', 'status', 'replies', 'createdAtIso', 'updatedAtIso',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == ticketId
+        && isValidUid(data.ownerUid)
+        && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.priority in ['low', 'medium', 'high']
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 3000
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 40
+        && data.replies is list && data.replies.size() <= 100
+        && data.createdAtIso is string && data.createdAtIso.size() <= 64
+        && data.updatedAtIso is string && data.updatedAtIso.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     // ── Connectivity Probe (non-sensitive, non-existent doc) ──────────
     match /test/connection {
-      allow get: if false;
-      allow list, write: if false;
+      allow get, list, write: if false;
     }
 
     // ── User Identity Profiles (owner-only, zero role escalation) ─────
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow get: if isValidUid(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(userId)
+      allow create: if isValidUid(userId)
         && isOwner(userId)
-        && isValidUserProfile(request.resource.data, userId)
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
-      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidUid(userId)
         && isOwner(userId)
-        && isValidUserProfile(request.resource.data, userId)
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.updatedAt == request.time;
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'businessName', 'preferredLanguage', 'avatarUrl', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
-    // ── Default Deny ──────────────────────────────────────────────────
-    match /{document=**} {
-      allow read, write: if false;
+    // ── Persistent Digital Cards ──────────────────────────────────────
+    match /cards/{cardId} {
+      allow get: if isValidId(cardId) && (
+        resource == null ||
+        (existing().status == 'published' && existing().isPublic == true) ||
+        (isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin()))
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.isPublic == true)
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+        || isAdmin();
+      allow create: if isValidId(cardId)
+        && isSignedIn()
+        && isValidCard(incoming(), cardId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cardId)
+        && isSignedIn()
+        && isValidCard(incoming(), cardId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'isPublic', 'version', 'updatedAtIso', 'updatedAt'
+          ])) ||
+          (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+            'slug', 'title', 'status', 'isPublic', 'templateId', 'language',
+            'profile', 'business', 'contact', 'socialLinks', 'sections', 'theme',
+            'hasProfileAsset', 'hasCoverAsset', 'hasLogoAsset',
+            'version', 'analytics', 'updatedAtIso', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(cardId)
+        && isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+
+      // ── Card Media Assets (compressed base64 slots) ─────────────────
+      match /assets/{slot} {
+        allow get: if isValidId(cardId)
+          && slot in ['profile', 'cover', 'logo']
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (
+            (getCard(cardId).data.status == 'published' && getCard(cardId).data.isPublic == true) ||
+            (isSignedIn() && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin()))
+          );
+        allow list: if isValidId(cardId)
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (
+            (getCard(cardId).data.status == 'published' && getCard(cardId).data.isPublic == true) ||
+            (isSignedIn() && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin()))
+          );
+        allow create, update: if isValidId(cardId)
+          && slot in ['profile', 'cover', 'logo']
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin())
+          && isValidCardAsset(incoming(), slot, getCard(cardId).data.ownerUid)
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(cardId)
+          && slot in ['profile', 'cover', 'logo']
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin());
+      }
+
+      // ── Card Direct Messages (public write to published card, owner/admin read) ──
+      match /messages/{messageId} {
+        allow get: if isValidId(cardId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin());
+        allow list: if isValidId(cardId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(cardId)
+          && isValidId(messageId)
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && getCard(cardId).data.status == 'published'
+          && getCard(cardId).data.isPublic == true
+          && isValidCardMessage(incoming(), cardId, messageId, getCard(cardId).data.ownerUid)
+          && incoming().read == false
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(cardId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin())
+          && isValidCardMessage(incoming(), cardId, messageId, existing().ownerUid)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isValidId(cardId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // ── Persistent Hardware Orders ────────────────────────────────────
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (resource == null || existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(orderId)
+        && isSignedIn()
+        && isValidOrderRecord(incoming(), orderId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId)
+        && isSignedIn()
+        && isAdmin()
+        && isValidOrderRecord(incoming(), orderId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'history', 'updatedAtIso', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ── Persistent Support Tickets ────────────────────────────────────
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && (resource == null || existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(ticketId)
+        && isSignedIn()
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId)
+        && isSignedIn()
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().ownerUid == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'replies', 'updatedAtIso', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

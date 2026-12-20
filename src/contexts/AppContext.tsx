@@ -4,6 +4,7 @@ import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 import { signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 import { api, setSessionToken } from '../api/client';
 import { auth, googleProvider, mapFirebaseAuthError } from '../lib/firebase';
+import { syncUserProfileToCloud } from '../services/firestoreSync';
 import type { UserAccount } from '../types';
 
 export interface ToastMessage {
@@ -74,7 +75,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setGoogleAuthEnabled(res.googleAuthEnabled);
       }
       if (res.user) {
+        await auth.authStateReady().catch(() => {});
         setUser(res.user);
+        if (auth.currentUser && auth.currentUser.emailVerified) {
+          void syncUserProfileToCloud(res.user);
+        }
         return;
       }
 
@@ -87,6 +92,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const exchanged = await api.googleLogin(idToken);
           setSessionToken(exchanged.token || null);
           setUser(exchanged.user);
+          void syncUserProfileToCloud(exchanged.user);
           return;
         } catch {
           // Clear stale client Firebase state silently
@@ -112,6 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const res = await api.googleLogin(idToken);
       setSessionToken(res.token || null);
       setUser(res.user);
+      void syncUserProfileToCloud(res.user);
       const me = await api.me().catch(() => null);
       if (me) setHasSuperAdmin(me.hasSuperAdmin);
       return res.user;

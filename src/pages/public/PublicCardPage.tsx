@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
+import { loadPublicCardBySlugFromCloud } from '../../services/firestoreSync';
 import type { DigitalCard } from '../../types';
 import { DigitalCardRenderer } from '../../components/cards/DigitalCardRenderer';
 import { LogoMark } from '../../components/ui/LogoMark';
@@ -14,11 +15,13 @@ export function PublicCardPage() {
   const trackedRef = useRef<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setError('');
     api
       .getPublicCard(slug)
       .then((res) => {
+        if (cancelled) return;
         setCard(res.card);
         document.title = `${res.card.profile.fullName} — ${res.card.business.businessName} | NESORX`;
         const isQrScan = searchParams.get('src') === 'qr';
@@ -28,11 +31,25 @@ export function PublicCardPage() {
           void api.trackCardEvent(slug, isQrScan ? 'qr_scan' : 'view');
         }
       })
-      .catch((err: Error) => {
+      .catch(async (err: Error) => {
+        // Fallback to persistent Firestore backup so published card links never break after server updates
+        const cloudCard = await loadPublicCardBySlugFromCloud(slug).catch(() => null);
+        if (cancelled) return;
+        if (cloudCard) {
+          setCard(cloudCard);
+          setError('');
+          document.title = `${cloudCard.profile.fullName} — ${cloudCard.business.businessName} | NESORX`;
+          return;
+        }
         setError(err.message || 'Digital card could not be loaded.');
         setCard(null);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug, searchParams]);
 
   const handleTrack = (event: string) => {

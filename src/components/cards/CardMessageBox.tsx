@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Loader2, MessageSquareText, Send, X } from 'lucide-react';
 import { api } from '../../api/client';
+import { saveCardMessageToCloud } from '../../services/firestoreSync';
 
 interface CardMessageBoxProps {
+  cardId?: string;
+  cardTitle?: string;
   slug: string;
   businessName: string;
   ownerName?: string;
@@ -13,6 +16,8 @@ interface CardMessageBoxProps {
 }
 
 export function CardMessageBox({
+  cardId,
+  cardTitle,
   slug,
   businessName,
   ownerName,
@@ -37,12 +42,33 @@ export function CardMessageBox({
     setError('');
     setSubmitting(true);
     try {
-      await api.sendCardMessage(slug, {
+      const payload = {
         senderName: senderName.trim(),
         senderPhone: senderPhone.trim(),
         senderEmail: senderEmail.trim() || undefined,
         message: message.trim(),
-      });
+      };
+      let messageId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      let delivered = false;
+      try {
+        const res = await api.sendCardMessage(slug, payload);
+        if (res.id) messageId = res.id;
+        delivered = true;
+      } catch (serverErr) {
+        if (!cardId) throw serverErr;
+      }
+      if (cardId) {
+        await saveCardMessageToCloud(cardId, {
+          id: messageId,
+          cardSlug: slug,
+          cardTitle: cardTitle || recipientName,
+          ...payload,
+        });
+        delivered = true;
+      }
+      if (!delivered) {
+        throw new Error('Unable to send message right now.');
+      }
       setSent(true);
       setSenderName('');
       setSenderPhone('');

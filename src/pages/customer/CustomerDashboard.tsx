@@ -3,6 +3,7 @@ import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from '
 import {
   Bell,
   Check,
+  Cloud,
   Copy,
   CreditCard,
   Download,
@@ -30,6 +31,18 @@ import {
   Wifi,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import {
+  deleteCardFromCloud,
+  deleteMessageInCloud,
+  isCloudSyncActive,
+  loadMyMessagesFromCloud,
+  markMessageReadInCloud,
+  reconcileUserCards,
+  saveCardToCloud,
+  saveOrderToCloud,
+  saveSupportTicketToCloud,
+  updateCardStatusInCloud,
+} from '../../services/firestoreSync';
 import { useApp } from '../../contexts/AppContext';
 import { SUBSCRIPTION_PLANS, BRAND_CONTACT } from '../../constants/plans';
 import type {
@@ -129,7 +142,23 @@ export function CustomerDashboard() {
         api.getMyAnalytics().catch(() => ({ totals: createEmptyAnalytics(), perCard: [] })),
         api.getMyMessages().catch(() => ({ messages: [] })),
       ]);
-      setCards(cRes.cards);
+      const reconciledCards = isCloudSyncActive()
+        ? await reconcileUserCards(cRes.cards)
+        : cRes.cards;
+      let mergedMessages = mRes.messages;
+      if (isCloudSyncActive() && reconciledCards.length > 0) {
+        const cloudMsgs = await loadMyMessagesFromCloud(reconciledCards).catch(() => []);
+        if (cloudMsgs.length > 0) {
+          const msgById = new Map(mRes.messages.map((m) => [m.id, m]));
+          for (const cm of cloudMsgs) {
+            if (!msgById.has(cm.id)) msgById.set(cm.id, cm);
+          }
+          mergedMessages = Array.from(msgById.values()).sort(
+            (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0),
+          );
+        }
+      }
+      setCards(reconciledCards);
       setOrders(oRes.orders);
       setProducts(pRes.products);
       setSubscription(sRes.current);
@@ -138,7 +167,7 @@ export function CustomerDashboard() {
       setTickets(tRes.tickets);
       setAnalyticsTotals(aRes.totals);
       setPerCardAnalytics(aRes.perCard);
-      setCardMessages(mRes.messages);
+      setCardMessages(mergedMessages);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to load dashboard workspace.', 'error');
     } finally {
@@ -647,18 +676,24 @@ function MessagesView({
   const visible = filter === 'unread' ? messages.filter((m) => !m.read) : messages;
   const unreadCount = messages.filter((m) => !m.read).length;
 
-  const handleMarkRead = async (id: string) => {
+  const handleMarkRead = async (msg: CardMessage) => {
     try {
-      await api.markCardMessageRead(id);
+      await api.markCardMessageRead(msg.id).catch(() => {});
+      if (isCloudSyncActive()) {
+        await markMessageReadInCloud(msg.cardId, msg.id).catch(() => {});
+      }
       await onReload();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to mark message read.', 'error');
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (msg: CardMessage) => {
     try {
-      await api.deleteCardMessage(id);
+      await api.deleteCardMessage(msg.id).catch(() => {});
+      if (isCloudSyncActive()) {
+        await deleteMessageInCloud(msg.cardId, msg.id).catch(() => {});
+      }
       notify('Message deleted.', 'success');
       await onReload();
     } catch (err) {
@@ -743,7 +778,7 @@ function MessagesView({
                       {!m.read && (
                         <button
                           type="button"
-                          onClick={() => handleMarkRead(m.id)}
+                          onClick={() => handleMarkRead(m)}
                           className="inline-flex items-center gap-1 rounded-lg border border-black/15 px-2.5 py-1.5 text-xs font-medium hover:border-emerald-500 hover:text-emerald-500 dark:border-white/15"
                         >
                           <Check className="h-3.5 w-3.5" />
@@ -752,7 +787,7 @@ function MessagesView({
                       )}
                       <button
                         type="button"
-                        onClick={() => handleDelete(m.id)}
+                        onClick={() => handleDelete(m)}
                         aria-label={`Delete message from ${m.senderName}`}
                         className="rounded-lg p-1.5 text-zinc-400 hover:bg-red-500/10 hover:text-red-500"
                       >
@@ -861,8 +896,13 @@ function MyCardsView({ cards, onReload }: { cards: DigitalCard[]; onReload: () =
   const handleTogglePublish = async (card: DigitalCard) => {
     const nextStatus = card.status === 'published' ? 'unpublished' : 'published';
     try {
-      await api.updateCard(card.id, { status: nextStatus, expectedVersion: card.version });
-      notify(`Card ${nextStatus}.`, 'success');
+      const res = await api.updateCardStatus(card.id, nextStatus);
+      if (isCloudSyncActive()) {
+        await saveCardToCloud(res.card).catch(() =>
+          updateCardStatusInCloud(card.id, nextStatus, res.card.version).catch(() => {}),
+        );
+      }
+      notify(nextStatus === 'published' ? 'Card published live!' : 'Card unpublished.', 'success');
       await onReload();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Status update failed.', 'error');
@@ -878,6 +918,9 @@ function MyCardsView({ cards, onReload }: { cards: DigitalCard[]; onReload: () =
         title: `${card.title} (Copy)`,
         status: 'draft',
       });
+      if (isCloudSyncActive()) {
+        await saveCardToCloud(res.card).catch(() => {});
+      }
       notify('Card duplicated as draft.', 'success');
       await onReload();
       navigate(`/dashboard/cards/${res.card.id}/edit`);
@@ -888,7 +931,10 @@ function MyCardsView({ cards, onReload }: { cards: DigitalCard[]; onReload: () =
 
   const handleDelete = async (id: string) => {
     try {
-      await api.deleteCard(id);
+      await api.deleteCard(id).catch(() => {});
+      if (isCloudSyncActive()) {
+        await deleteCardFromCloud(id).catch(() => {});
+      }
       setDeletingId(null);
       notify('Card deleted permanently.', 'success');
       await onReload();
@@ -897,11 +943,23 @@ function MyCardsView({ cards, onReload }: { cards: DigitalCard[]; onReload: () =
     }
   };
 
+  const cloudActive = isCloudSyncActive();
+
   return (
     <PageTransition>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-2xl font-bold">My Digital Cards</h1>
+          <div>
+            <h1 className="text-2xl font-bold">My Digital Cards</h1>
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-zinc-500">
+              <Cloud className={`h-3.5 w-3.5 ${cloudActive ? 'text-emerald-500' : 'text-amber-500'}`} />
+              <span>
+                {cloudActive
+                  ? 'Cloud backup active — your cards stay saved across every website update.'
+                  : 'Sign in with Google for automatic cloud backup across all updates and devices.'}
+              </span>
+            </p>
+          </div>
           <Link
             to="/dashboard/cards/new"
             className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#FF4D00] px-4 py-2 text-xs font-semibold text-white"
@@ -1140,6 +1198,9 @@ function OrdersView({
         notes,
         idempotencyKey: `${selectedProductId}-${Date.now()}`,
       });
+      if (isCloudSyncActive()) {
+        void saveOrderToCloud(res.order);
+      }
       notify(`Order ${res.order.id} placed. Submit your manual UPI reference to confirm.`, 'success');
       setShippingAddress('');
       setNotes('');
@@ -1539,7 +1600,10 @@ function SupportView({
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api.createSupportTicket({ category, priority, subject, description });
+      const res = await api.createSupportTicket({ category, priority, subject, description });
+      if (isCloudSyncActive() && res.ticket) {
+        void saveSupportTicketToCloud(res.ticket);
+      }
       notify('Support ticket submitted.', 'success');
       setSubject('');
       setDescription('');

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowUp,
   ArrowDown,
   Check,
+  CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -25,6 +28,11 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import {
+  isCloudSyncActive,
+  loadMyCardsFromCloud,
+  saveCardToCloud,
+} from '../../services/firestoreSync';
 import { useApp } from '../../contexts/AppContext';
 import { CARD_TEMPLATES } from '../../constants/plans';
 import type {
@@ -150,6 +158,7 @@ export function CardStudioPage() {
   );
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
+  const [publishError, setPublishError] = useState('');
   const [activeTab, setActiveTab] = useState<'identity' | 'contact' | 'sections' | 'design' | 'versions'>('identity');
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('mobile');
   const [slugStatus, setSlugStatus] = useState<{ checking: boolean; available: boolean; reason?: string }>({
@@ -166,7 +175,7 @@ export function CardStudioPage() {
   const [nfcOpen, setNfcOpen] = useState(false);
   const jsonInputRef = useRef<HTMLInputElement>(null);
 
-  const draftStorageKey = `nx_studio_draft_${isNew ? 'new' : id}`;
+  const draftStorageKey = `nx_studio_draft_${user?.id || 'anon'}_${isNew ? 'new' : id}`;
 
   // Load existing card, apply ?template= query param, or restore local draft
   useEffect(() => {
@@ -216,9 +225,18 @@ export function CardStudioPage() {
     setLoading(true);
     api
       .getMyCards()
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return;
-        const found = res.cards.find((c) => c.id === id);
+        let found = res.cards.find((c) => c.id === id);
+        if (!found && isCloudSyncActive()) {
+          const cloudCards = await loadMyCardsFromCloud().catch(() => []);
+          const cloudFound = cloudCards.find((c) => c.id === id);
+          if (cloudFound) {
+            await api.syncCards([cloudFound]).catch(() => {});
+            found = cloudFound;
+          }
+        }
+        if (cancelled) return;
         if (!found) {
           notify('Card not found or access denied.', 'error');
           navigate('/dashboard/cards', { replace: true });
@@ -226,8 +244,19 @@ export function CardStudioPage() {
         }
         setCard(found);
       })
-      .catch((err) => {
-        notify(err instanceof Error ? err.message : 'Could not load card.', 'error');
+      .catch(async (err) => {
+        if (isCloudSyncActive()) {
+          const cloudCards = await loadMyCardsFromCloud().catch(() => []);
+          const cloudFound = cloudCards.find((c) => c.id === id);
+          if (!cancelled && cloudFound) {
+            await api.syncCards([cloudFound]).catch(() => {});
+            setCard(cloudFound);
+            return;
+          }
+        }
+        if (!cancelled) {
+          notify(err instanceof Error ? err.message : 'Could not load card.', 'error');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -424,14 +453,35 @@ export function CardStudioPage() {
     setDraggedSectionIdx(null);
   };
 
+  const handleGenerateSlug = () => {
+    const base =
+      normalizeSlug(card.business.businessName || card.profile.fullName || 'my-card') || 'my-card';
+    const next = `${base.slice(0, 36)}-${Math.random().toString(36).slice(2, 6)}`;
+    commitChange((p) => ({ ...p, slug: next }));
+    setPublishError('');
+  };
+
   const handleSave = async (publishNow?: boolean) => {
+    setPublishError('');
     const cleanSlug = normalizeSlug(card.slug);
     if (cleanSlug.length < 3) {
-      notify('Enter a valid card URL slug (at least 3 characters).', 'error');
+      const msg = 'Card URL slug must be at least 3 English letters/numbers. Click "Auto Slug" or type a slug.';
+      setActiveTab('identity');
+      setPublishError(msg);
+      notify(msg, 'error');
+      return;
+    }
+    if (!slugStatus.available && slugStatus.reason) {
+      setActiveTab('identity');
+      setPublishError(slugStatus.reason);
+      notify(slugStatus.reason, 'error');
       return;
     }
     if (!card.profile.fullName.trim()) {
-      notify('Full name is required before saving.', 'error');
+      const msg = 'Full Name is required before saving or publishing your card.';
+      setActiveTab('identity');
+      setPublishError(msg);
+      notify(msg, 'error');
       return;
     }
     setSaving(true);
@@ -447,20 +497,48 @@ export function CardStudioPage() {
     try {
       if (isNew) {
         const res = await api.createCard(payload);
+        let cloudFailed = false;
+        if (isCloudSyncActive()) {
+          await saveCardToCloud(res.card).catch((cloudErr) => {
+            cloudFailed = true;
+            console.warn('Cloud card backup failed:', cloudErr);
+          });
+        }
         localStorage.removeItem(draftStorageKey);
-        notify(nextStatus === 'published' ? 'Card created & published!' : 'Draft card created!', 'success');
+        setCard(res.card);
+        notify(
+          cloudFailed
+            ? 'Card created on server. Cloud backup will retry on next open.'
+            : nextStatus === 'published'
+              ? 'Card created, published live & backed up to cloud!'
+              : 'Draft card created & backed up to cloud!',
+          cloudFailed ? 'info' : 'success',
+        );
         navigate(`/dashboard/cards/${res.card.id}/edit`, { replace: true });
       } else {
         const res = await api.updateCard(card.id, payload);
+        let cloudFailed = false;
+        if (isCloudSyncActive()) {
+          await saveCardToCloud(res.card).catch((cloudErr) => {
+            cloudFailed = true;
+            console.warn('Cloud card backup failed:', cloudErr);
+          });
+        }
         setCard(res.card);
         localStorage.removeItem(draftStorageKey);
         notify(
-          nextStatus === 'published' ? 'Card saved and published live.' : 'Changes saved to card.',
-          'success',
+          cloudFailed
+            ? 'Card updated on server. Cloud backup will retry on next open.'
+            : nextStatus === 'published'
+              ? 'Card saved, published live & backed up to cloud!'
+              : 'Changes saved & backed up to cloud!',
+          cloudFailed ? 'info' : 'success',
         );
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Save failed.', 'error');
+      const msg = err instanceof Error ? err.message : 'Save failed. Please try again.';
+      setPublishError(msg);
+      notify(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -612,16 +690,6 @@ export function CardStudioPage() {
               className="hidden"
               onChange={handleImportJson}
             />
-            {!isNew && card.status === 'published' && (
-              <Link
-                to={`/card/${card.slug}`}
-                target="_blank"
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-black/10 px-3 text-xs font-medium dark:border-white/15"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>View Live</span>
-              </Link>
-            )}
             <button
               type="button"
               disabled={saving}
@@ -633,15 +701,75 @@ export function CardStudioPage() {
             </button>
             <button
               type="button"
-              disabled={saving || !slugStatus.available}
+              disabled={saving}
               onClick={() => handleSave(true)}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#FF4D00] px-4 text-xs font-semibold text-white hover:bg-[#E04400] disabled:opacity-60"
             >
               <Eye className="h-3.5 w-3.5" />
-              <span>{card.status === 'published' ? 'Save & Update Live' : 'Publish Card'}</span>
+              <span>
+                {saving
+                  ? 'Publishing…'
+                  : card.status === 'published'
+                    ? 'Save & Update Live'
+                    : 'Publish Card'}
+              </span>
             </button>
           </div>
         </div>
+
+        {/* Inline Publish Error Banner */}
+        {publishError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-600 dark:text-red-300"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span className="font-medium break-words">{publishError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPublishError('')}
+              aria-label="Dismiss error"
+              className="rounded-lg p-1 hover:bg-red-500/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Live Published Banner */}
+        {!isNew && card.status === 'published' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs">
+            <div className="flex items-center gap-2 min-w-0 text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span className="font-semibold">Your card is live at</span>
+              <span className="font-mono-data truncate">/card/{card.slug}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const url = `${window.location.origin}/card/${card.slug}`;
+                  void navigator.clipboard?.writeText(url);
+                  notify('Live card link copied!', 'success');
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/30 px-2.5 font-semibold text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Link</span>
+              </button>
+              <Link
+                to={`/card/${card.slug}`}
+                target="_blank"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-500"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Open Live</span>
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* Split Editor + Live Preview */}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
@@ -712,7 +840,7 @@ export function CardStudioPage() {
             <div className="rounded-2xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-[#151518]">
               {activeTab === 'identity' && (
                 <div className="space-y-5">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
                     <div>
                       <label htmlFor="cs-title" className="block text-xs font-medium">
                         Internal Card Title
@@ -726,16 +854,26 @@ export function CardStudioPage() {
                       />
                     </div>
                     <div>
-                      <label htmlFor="cs-slug" className="block text-xs font-medium">
-                        Public URL Slug (/card/your-slug) *
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="cs-slug" className="block text-xs font-medium whitespace-nowrap">
+                          Public URL Slug *
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleGenerateSlug}
+                          className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[#FF4D00] hover:underline"
+                        >
+                          Auto Slug
+                        </button>
+                      </div>
                       <input
                         id="cs-slug"
                         type="text"
                         value={card.slug}
-                        onChange={(e) =>
-                          commitChange((p) => ({ ...p, slug: normalizeSlug(e.target.value) }))
-                        }
+                        onChange={(e) => {
+                          setPublishError('');
+                          commitChange((p) => ({ ...p, slug: normalizeSlug(e.target.value) }));
+                        }}
                         className="mt-1.5 h-10 w-full rounded-xl border border-black/15 bg-transparent px-3 font-mono-data text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
                       />
                       <p

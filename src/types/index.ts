@@ -202,6 +202,7 @@ export interface CardAnalyticsDemo {
 export interface DigitalCard {
   id: string;
   ownerId: string;
+  ownerEmail?: string;
   slug: string;
   title: string;
   status: CardStatus;

@@ -632,6 +632,8 @@ export function DigitalCardRenderer({
           {showControls && (
             <div className="no-print pt-1">
               <CardMessageBox
+                cardId={card.id}
+                cardTitle={card.title}
                 slug={card.slug}
                 businessName={businessName || fullName}
                 ownerName={fullName || businessName}

@@ -166,7 +166,17 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
+  updateCardStatus: (id: string, status: DigitalCard['status']) =>
+    request<{ card: DigitalCard }>(`/api/v1/cards/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
   deleteCard: (id: string) => request<{ ok: boolean }>(`/api/v1/cards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  syncCards: (cards: DigitalCard[]) =>
+    request<{ synced: number; cards: DigitalCard[] }>('/api/v1/cards/sync', {
+      method: 'POST',
+      body: JSON.stringify({ cards }),
+    }),
 
   getMyOrders: () => request<{ orders: OrderRecord[] }>('/api/v1/orders'),
   createOrder: (body: { productId: string; quantity: number; shippingAddress: string; notes?: string; idempotencyKey?: string }) =>
