@@ -1,0 +1,6 @@
+{
+  "name": "NESORX Connect Card",
+  "description": "One Tap. One Scan. Your Complete Business Identity. Interactive 3D digital business card SaaS platform by NesorX AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

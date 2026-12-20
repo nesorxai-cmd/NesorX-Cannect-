@@ -1,0 +1,197 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   NESORX CONNECT CARD — DESIGN TOKENS & MOTION SYSTEM
+   ========================================================================== */
+:root {
+  /* Brand Tokens */
+  --nx-obsidian: #0C0C0D;
+  --nx-surface-dark: #151518;
+  --nx-surface-elevated: #1C1C21;
+  --nx-white: #FFFFFF;
+  --nx-accent: #FF4D00;
+  --nx-accent-hover: #E04400;
+  --nx-accent-glow: rgba(255, 77, 0, 0.22);
+
+  /* Light Theme Semantic Tokens */
+  --nx-bg: #F6F6F7;
+  --nx-bg-secondary: #FFFFFF;
+  --nx-surface: #FFFFFF;
+  --nx-text: #0C0C0D;
+  --nx-text-muted: #52525B;
+  --nx-border: rgba(12, 12, 13, 0.1);
+  --nx-border-strong: rgba(12, 12, 13, 0.18);
+
+  /* Semantic Status */
+  --nx-success: #16A34A;
+  --nx-warning: #D97706;
+  --nx-error: #DC2626;
+  --nx-info: #2563EB;
+
+  /* Typography */
+  --nx-font-display: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --nx-font-body: 'DM Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --nx-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing & Radii */
+  --nx-radius-sm: 0.5rem;
+  --nx-radius-md: 0.75rem;
+  --nx-radius-lg: 1rem;
+  --nx-radius-xl: 1.5rem;
+
+  /* Motion Curves */
+  --nx-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --nx-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --nx-duration-fast: 180ms;
+  --nx-duration-normal: 320ms;
+  --nx-duration-reveal: 650ms;
+}
+
+.dark {
+  --nx-bg: #0C0C0D;
+  --nx-bg-secondary: #151518;
+  --nx-surface: #151518;
+  --nx-text: #FFFFFF;
+  --nx-text-muted: #A1A1AA;
+  --nx-border: rgba(255, 255, 255, 0.09);
+  --nx-border-strong: rgba(255, 255, 255, 0.18);
+}
+
+@layer base {
+  html {
+    font-family: var(--nx-font-body);
+    background-color: var(--nx-bg);
+    color: var(--nx-text);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--nx-font-display);
+  }
+
+  body {
+    overflow-x: clip;
+    background-color: var(--nx-bg);
+    color: var(--nx-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--nx-accent);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-data {
+  font-family: var(--nx-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle architectural grid background */
+.nx-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+html:not(.dark) .nx-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(12, 12, 13, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(12, 12, 13, 0.045) 1px, transparent 1px);
+}
+
+/* CSS Keyframe Seamless Loops */
+@keyframes nx-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -10px, 0); }
+}
+
+@keyframes nx-aurora-shift {
+  0% { transform: translate3d(-4%, -2%, 0) scale(1); }
+  50% { transform: translate3d(4%, 3%, 0) scale(1.06); }
+  100% { transform: translate3d(-4%, -2%, 0) scale(1); }
+}
+
+@keyframes nx-scanline {
+  0% { transform: translateY(0%); opacity: 0.25; }
+  50% { transform: translateY(88%); opacity: 0.9; }
+  100% { transform: translateY(0%); opacity: 0.25; }
+}
+
+@keyframes nx-nfc-ripple {
+  0% { transform: scale(0.75); opacity: 0.75; }
+  100% { transform: scale(2.15); opacity: 0; }
+}
+
+.animate-nx-float {
+  animation: nx-float 5.5s ease-in-out infinite;
+}
+
+.animate-nx-aurora {
+  animation: nx-aurora-shift 14s ease-in-out infinite;
+}
+
+.animate-nx-scanline {
+  animation: nx-scanline 2.6s ease-in-out infinite;
+}
+
+.animate-nx-nfc-ripple {
+  animation: nx-nfc-ripple 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* 3D Perspective utilities for CSS fallback / template cards */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Reduced Motion Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-nx-float,
+  .animate-nx-aurora,
+  .animate-nx-scanline,
+  .animate-nx-nfc-ripple {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Print Styles for Digital Business Card & QR Code */
+@media print {
+  header,
+  footer,
+  nav,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0c0c0d !important;
+  }
+  .print-card-container {
+    box-shadow: none !important;
+    border: 1px solid #d4d4d8 !important;
+    break-inside: avoid;
+    margin: 0 auto !important;
+  }
+}

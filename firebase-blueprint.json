@@ -1,0 +1,44 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user identity metadata linked to Firebase Auth.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication user UID."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Display name."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional profile image URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Document creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update timestamp."
+        }
+      },
+      "required": ["uid", "email", "fullName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user identity profile readable and writable only by the owning authenticated user."
+    }
+  }
+}
