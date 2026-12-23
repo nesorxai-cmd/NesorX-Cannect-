@@ -13,15 +13,42 @@ export function PublicCardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const trackedRef = useRef<string | null>(null);
+  const serverHasCardRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError('');
+    serverHasCardRef.current = false;
+
+    const loadFromCloudOrError = async (fallbackMsg?: string) => {
+      const cloudCard = await loadPublicCardBySlugFromCloud(slug).catch(() => null);
+      if (cancelled) return;
+      if (cloudCard) {
+        setCard(cloudCard);
+        setError('');
+        document.title = `${cloudCard.profile.fullName} — ${cloudCard.business.businessName} | NESORX`;
+        return;
+      }
+      setError(fallbackMsg || 'This digital card does not exist or is unpublished.');
+      setCard(null);
+    };
+
     api
-      .getPublicCard(slug)
-      .then((res) => {
+      .getPublicCard(slug, { soft: true })
+      .then(async (res) => {
         if (cancelled) return;
+        if (!res.card) {
+          const reasonMsg =
+            res.reason === 'expired'
+              ? 'This trial card has expired.'
+              : res.reason === 'private'
+                ? 'This digital business card is currently private or unpublished.'
+                : 'Digital business card not found.';
+          await loadFromCloudOrError(reasonMsg);
+          return;
+        }
+        serverHasCardRef.current = true;
         setCard(res.card);
         document.title = `${res.card.profile.fullName} — ${res.card.business.businessName} | NESORX`;
         const isQrScan = searchParams.get('src') === 'qr';
@@ -33,16 +60,7 @@ export function PublicCardPage() {
       })
       .catch(async (err: Error) => {
         // Fallback to persistent Firestore backup so published card links never break after server updates
-        const cloudCard = await loadPublicCardBySlugFromCloud(slug).catch(() => null);
-        if (cancelled) return;
-        if (cloudCard) {
-          setCard(cloudCard);
-          setError('');
-          document.title = `${cloudCard.profile.fullName} — ${cloudCard.business.businessName} | NESORX`;
-          return;
-        }
-        setError(err.message || 'Digital card could not be loaded.');
-        setCard(null);
+        await loadFromCloudOrError(err.message || 'Digital card could not be loaded.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -53,11 +71,12 @@ export function PublicCardPage() {
   }, [slug, searchParams]);
 
   const handleTrack = (event: string) => {
+    if (!serverHasCardRef.current) return;
     void api.trackCardEvent(slug, event);
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] px-3 py-4 text-white sm:px-6 sm:py-10">
+    <div className="min-h-screen bg-[#090B12] px-3 py-4 text-white sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-[460px]">
         <div className="no-print mb-4 flex items-center justify-between gap-3 px-1">
           <Link
@@ -69,7 +88,7 @@ export function PublicCardPage() {
           </Link>
           <Link
             to="/signup"
-            className="text-xs font-medium text-zinc-400 transition-colors hover:text-[#FF4D00]"
+            className="text-xs font-medium text-zinc-400 transition-colors hover:text-[#4F46E5] dark:hover:text-[#818CF8]"
           >
             Create your card
           </Link>
@@ -98,7 +117,7 @@ export function PublicCardPage() {
             </p>
             <Link
               to="/"
-              className="mt-6 inline-flex min-h-[44px] items-center rounded-xl bg-[#FF4D00] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#E04400]"
+              className="mt-6 inline-flex min-h-[44px] items-center rounded-xl bg-[#4F46E5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#4338CA]"
             >
               Return Home
             </Link>

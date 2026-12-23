@@ -4,15 +4,22 @@ import crypto from 'node:crypto';
 import type {
   AuditLogEntry,
   CardMessage,
+  CrmIntegrationSettings,
+  CrmLead,
   DigitalCard,
+  InvoiceRecord,
+  InvoiceSettings,
   NotificationItem,
   OrderRecord,
   PaymentRecord,
   ProductItem,
   SubscriptionRecord,
   SupportTicket,
+  TeamTemplate,
+  UpgradeRequest,
   UserAccount,
 } from '../../src/types';
+import { DEFAULT_INVOICE_SETTINGS } from '../../src/constants/invoiceTemplates';
 
 export interface StoredUser extends UserAccount {
   passwordHash: string;
@@ -49,9 +56,116 @@ export interface StoreDatabase {
     createdAt: string;
   }>;
   cardMessages: CardMessage[];
+  upgradeRequests: UpgradeRequest[];
+  leads: CrmLead[];
+  teamTemplates: TeamTemplate[];
+  crmIntegrations: CrmIntegrationSettings[];
+  invoices: InvoiceRecord[];
+  invoiceSettings: InvoiceSettings;
   idempotencyKeys: string[];
   settings: PlatformSettings;
 }
+
+export const DEFAULT_NFC_PRODUCTS: ProductItem[] = [
+  {
+    id: 'prod_nfc_whatsapp',
+    sku: 'NX-NFC-WA',
+    name: 'NFC WhatsApp Direct Card',
+    category: 'nfc',
+    purchaseType: 'one_time',
+    priceMinor: 129900,
+    currency: 'INR',
+    description: 'One tap opens a pre-filled WhatsApp chat directly with your business number. Includes dynamic QR fallback.',
+    imageUrl: '/assets/images/product_nfc_smart_card_1797510421636.jpg',
+    stockAvailable: null,
+    stockReserved: 0,
+    active: true,
+  },
+  {
+    id: 'prod_nfc_google_review',
+    sku: 'NX-NFC-REV',
+    name: 'Google Review NFC Card & Stand',
+    category: 'stand',
+    purchaseType: 'one_time',
+    priceMinor: 119900,
+    currency: 'INR',
+    description: 'Smart counter card that opens your Google 5-star review link instantly on tap or scan. Built for clinics, cafes & shops.',
+    imageUrl: '/assets/images/product_printed_card_1797510422197.jpg',
+    stockAvailable: null,
+    stockReserved: 0,
+    active: true,
+  },
+  {
+    id: 'prod_nfc_payment',
+    sku: 'NX-NFC-PAY',
+    name: 'NFC Payment Redirection Card',
+    category: 'nfc',
+    purchaseType: 'one_time',
+    priceMinor: 159900,
+    currency: 'INR',
+    description: 'Tap to redirect customers straight to your UPI / Razorpay / payment gateway landing page cleanly and securely.',
+    imageUrl: '/assets/images/product_nfc_smart_card_1797510421636.jpg',
+    stockAvailable: null,
+    stockReserved: 0,
+    active: true,
+  },
+  {
+    id: 'prod_nfc_catalogue',
+    sku: 'NX-NFC-CAT',
+    name: 'NFC Product Catalogue Card',
+    category: 'nfc',
+    purchaseType: 'one_time',
+    priceMinor: 149900,
+    currency: 'INR',
+    description: 'Share your entire photo gallery, services, and prices with one tap — ideal for showrooms, wholesalers & sales reps.',
+    imageUrl: '/assets/images/product_printed_card_1797510422197.jpg',
+    stockAvailable: null,
+    stockReserved: 0,
+    active: true,
+  },
+  {
+    id: 'prod_nfc_appointment',
+    sku: 'NX-NFC-APT',
+    name: 'NFC Appointment Booking Card',
+    category: 'nfc',
+    purchaseType: 'one_time',
+    priceMinor: 139900,
+    currency: 'INR',
+    description: 'Redirects directly to your Calendly, Cal.com, or salon/clinic booking flow on a single phone tap.',
+    imageUrl: '/assets/images/product_nfc_smart_card_1797510421636.jpg',
+    stockAvailable: null,
+    stockReserved: 0,
+    active: true,
+  },
+  {
+    id: 'prod_nfc_menu',
+    sku: 'NX-NFC-MENU',
+    name: 'NFC Restaurant Menu Table Stand',
+    category: 'stand',
+    purchaseType: 'one_time',
+    priceMinor: 169900,
+    currency: 'INR',
+    description: 'Waterproof acrylic & smart NFC table stand opening your live bilingual digital menu with WhatsApp ordering.',
+    imageUrl: '/assets/images/product_printed_card_1797510422197.jpg',
+    stockAvailable: null,
+    stockReserved: 0,
+    active: true,
+  },
+  {
+    id: 'prod_nfc_wooden',
+    sku: 'NX-WOD-01',
+    name: 'Eco Wooden NFC Business Card',
+    category: 'wooden',
+    purchaseType: 'one_time',
+    priceMinor: 189900,
+    currency: 'INR',
+    description: 'Laser-engraved walnut & bamboo sustainable NFC smart card with high-contrast QR code on the reverse side.',
+    imageUrl: '/assets/images/product_metal_edition_1797510422193.jpg',
+    stockAvailable: null,
+    stockReserved: 0,
+    active: true,
+  },
+];
 
 const DEFAULT_STORE_PATH = process.env.STORE_DATA_PATH || path.resolve(process.cwd(), '.data', 'nesorx-store.json');
 
@@ -78,8 +192,8 @@ function createSeedDatabase(): StoreDatabase {
       jobTitleHi: 'संस्थापक · NesorX AI',
       bio: 'Building intelligent digital business cards, NFC smart identity hardware, and modern AI workflows for Indian businesses and professionals.',
       bioHi: 'भारतीय व्यवसायों और प्रोफेशनल्स के लिए स्मार्ट NFC और 3D डिजिटल बिज़नेस कार्ड प्लेटफॉर्म।',
-      profileImage: '/src/assets/images/founder_studio_portrait_1797510421149.jpg',
-      coverImage: '/src/assets/images/hero_nfc_metal_card_1797510420137.jpg',
+      profileImage: '/assets/images/founder_studio_portrait_1797510421149.jpg',
+      coverImage: '/assets/images/hero_nfc_metal_card_1797510420137.jpg',
     },
     business: {
       businessName: 'NesorX AI',
@@ -133,10 +247,10 @@ function createSeedDatabase(): StoreDatabase {
       },
     ],
     theme: {
-      backgroundColor: '#0C0C0D',
-      surfaceColor: '#151518',
+      backgroundColor: '#090B12',
+      surfaceColor: '#111524',
       textColor: '#FFFFFF',
-      accentColor: '#FF4D00',
+      accentColor: '#4F46E5',
       borderRadius: 'lg',
       buttonStyle: 'solid',
       fontScale: 'standard',
@@ -190,7 +304,7 @@ function createSeedDatabase(): StoreDatabase {
         backgroundColor: '#F6F6F7',
         surfaceColor: '#FFFFFF',
         textColor: '#0C0C0D',
-        accentColor: '#FF4D00',
+        accentColor: '#4F46E5',
         borderRadius: 'lg',
         buttonStyle: 'solid',
         fontScale: 'editorial',
@@ -288,7 +402,7 @@ function createSeedDatabase(): StoreDatabase {
       priceMinor: 49900,
       currency: 'INR',
       description: '400gsm velvet matte finish printed cards synced with your dynamic QR code. One-time purchase.',
-      imageUrl: '/src/assets/images/product_printed_card_1797510422197.jpg',
+      imageUrl: '/assets/images/product_printed_card_1797510422197.jpg',
       stockAvailable: null, // Unconfigured until admin sets stock
       stockReserved: 0,
       active: true,
@@ -302,7 +416,7 @@ function createSeedDatabase(): StoreDatabase {
       priceMinor: 149900,
       currency: 'INR',
       description: 'Matte obsidian PVC smart card with embedded NTAG215 chip and laser-printed QR fallback. One-time purchase.',
-      imageUrl: '/src/assets/images/product_nfc_smart_card_1797510421636.jpg',
+      imageUrl: '/assets/images/product_nfc_smart_card_1797510421636.jpg',
       stockAvailable: null,
       stockReserved: 0,
       active: true,
@@ -316,11 +430,12 @@ function createSeedDatabase(): StoreDatabase {
       priceMinor: 299900,
       currency: 'INR',
       description: 'CNC-finished brushed stainless steel hybrid NFC + QR card with precision engraving. One-time purchase.',
-      imageUrl: '/src/assets/images/product_metal_edition_1797510422193.jpg',
+      imageUrl: '/assets/images/product_metal_edition_1797510422193.jpg',
       stockAvailable: null,
       stockReserved: 0,
       active: true,
     },
+    ...DEFAULT_NFC_PRODUCTS,
   ];
 
   return {
@@ -373,6 +488,12 @@ function createSeedDatabase(): StoreDatabase {
     ],
     contactInquiries: [],
     cardMessages: [],
+    upgradeRequests: [],
+    leads: [],
+    teamTemplates: [],
+    crmIntegrations: [],
+    invoices: [],
+    invoiceSettings: { ...DEFAULT_INVOICE_SETTINGS },
     idempotencyKeys: [],
     settings: {
       platformName: 'NESORX Connect Card',
@@ -397,18 +518,96 @@ class StoreRepository {
     this.db = this.load();
   }
 
-  private load(): StoreDatabase {
-    try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, 'utf8');
-        const parsed = JSON.parse(raw) as StoreDatabase;
-        if (!Array.isArray(parsed.cardMessages)) {
-          parsed.cardMessages = [];
+  private get backupPath(): string {
+    return `${this.filePath}.bak`;
+  }
+
+  private normalizeLoadedStore(parsed: StoreDatabase): StoreDatabase {
+    if (!Array.isArray(parsed.cardMessages)) parsed.cardMessages = [];
+    if (!Array.isArray(parsed.upgradeRequests)) parsed.upgradeRequests = [];
+    if (!Array.isArray(parsed.leads)) parsed.leads = [];
+    if (!Array.isArray(parsed.teamTemplates)) parsed.teamTemplates = [];
+    if (!Array.isArray(parsed.crmIntegrations)) parsed.crmIntegrations = [];
+    if (!Array.isArray(parsed.invoices)) parsed.invoices = [];
+    if (!parsed.invoiceSettings || typeof parsed.invoiceSettings !== 'object') {
+      parsed.invoiceSettings = { ...DEFAULT_INVOICE_SETTINGS };
+    } else {
+      parsed.invoiceSettings = { ...DEFAULT_INVOICE_SETTINGS, ...parsed.invoiceSettings };
+    }
+
+    const fixAssetPath = (url: string): string =>
+      url.startsWith('/src/assets/images/')
+        ? url.replace('/src/assets/images/', '/assets/images/')
+        : url;
+
+    // Non-destructively ensure full Smart NFC product catalog and production asset paths
+    if (Array.isArray(parsed.products)) {
+      for (const p of parsed.products) {
+        if (typeof p.imageUrl === 'string' && p.imageUrl) {
+          p.imageUrl = fixAssetPath(p.imageUrl);
         }
-        return parsed;
       }
-    } catch {
-      // Fallback to fresh seed if corrupted
+      const existingIds = new Set(parsed.products.map((p) => p.id));
+      for (const item of DEFAULT_NFC_PRODUCTS) {
+        if (!existingIds.has(item.id)) {
+          parsed.products.push(item);
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.cards)) {
+      for (const card of parsed.cards) {
+        if (typeof card.profile?.profileImage === 'string' && card.profile.profileImage) {
+          card.profile.profileImage = fixAssetPath(card.profile.profileImage);
+        }
+        if (typeof card.profile?.coverImage === 'string' && card.profile.coverImage) {
+          card.profile.coverImage = fixAssetPath(card.profile.coverImage);
+        }
+        if (typeof card.business?.businessLogo === 'string' && card.business.businessLogo) {
+          card.business.businessLogo = fixAssetPath(card.business.businessLogo);
+        }
+        if (Array.isArray(card.services)) {
+          for (const svc of card.services) {
+            if (typeof svc.imageUrl === 'string' && svc.imageUrl) {
+              svc.imageUrl = fixAssetPath(svc.imageUrl);
+            }
+          }
+        }
+        if (Array.isArray(card.gallery)) {
+          for (const item of card.gallery) {
+            if (typeof item.imageUrl === 'string' && item.imageUrl) {
+              item.imageUrl = fixAssetPath(item.imageUrl);
+            }
+          }
+        }
+        if (Array.isArray(card.personalInfo?.documents)) {
+          for (const docItem of card.personalInfo.documents) {
+            if (typeof docItem.imageUrl === 'string' && docItem.imageUrl) {
+              docItem.imageUrl = fixAssetPath(docItem.imageUrl);
+            }
+          }
+        }
+      }
+    }
+    return parsed;
+  }
+
+  private load(): StoreDatabase {
+    for (const candidate of [this.filePath, this.backupPath]) {
+      try {
+        if (fs.existsSync(candidate)) {
+          const raw = fs.readFileSync(candidate, 'utf8');
+          const parsed = JSON.parse(raw) as StoreDatabase;
+          const normalized = this.normalizeLoadedStore(parsed);
+          if (candidate === this.backupPath) {
+            console.warn('Store recovered from backup file:', this.backupPath);
+            this.persist(normalized);
+          }
+          return normalized;
+        }
+      } catch (err) {
+        console.warn(`Store load failed for ${candidate}:`, err instanceof Error ? err.message : String(err));
+      }
     }
     const seeded = createSeedDatabase();
     this.persist(seeded);
@@ -420,8 +619,16 @@ class StoreRepository {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
+    const serialized = JSON.stringify(data, null, 2);
     const tmpPath = `${this.filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
+    if (fs.existsSync(this.filePath)) {
+      try {
+        fs.copyFileSync(this.filePath, this.backupPath);
+      } catch {
+        // Non-fatal if backup copy cannot be updated
+      }
+    }
     fs.renameSync(tmpPath, this.filePath);
   }
 

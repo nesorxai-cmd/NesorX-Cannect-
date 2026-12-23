@@ -44,7 +44,7 @@ export function CursorFollower() {
       aria-hidden="true"
       className="pointer-events-none fixed left-0 top-0 z-10 h-80 w-80 rounded-full opacity-25 blur-3xl transition-opacity duration-300 dark:opacity-20"
       style={{
-        background: 'radial-gradient(circle, rgba(255,77,0,0.38) 0%, rgba(255,77,0,0) 70%)',
+        background: 'radial-gradient(circle, rgba(79, 70, 229,0.38) 0%, rgba(79, 70, 229,0) 70%)',
       }}
     />
   );

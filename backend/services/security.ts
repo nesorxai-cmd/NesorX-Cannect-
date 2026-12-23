@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { OrderStatus, PaymentStatus, PermissionKey, UserRole } from '../../src/types';
 
 export const ALL_PERMISSIONS: PermissionKey[] = [
@@ -86,7 +88,27 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
 }
 
-const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+const SECRET_FILE_PATH = path.resolve(process.cwd(), '.data', '.session-secret');
+
+function loadOrCreatePersistentSecret(): string {
+  try {
+    if (fs.existsSync(SECRET_FILE_PATH)) {
+      const existing = fs.readFileSync(SECRET_FILE_PATH, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const dir = path.dirname(SECRET_FILE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SECRET_FILE_PATH, generated, { encoding: 'utf8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const RUNTIME_FALLBACK_SECRET = loadOrCreatePersistentSecret();
 
 function getSessionSecret(): string {
   return process.env.SESSION_SECRET || RUNTIME_FALLBACK_SECRET;

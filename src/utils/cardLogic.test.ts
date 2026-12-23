@@ -4,6 +4,10 @@ import {
   normalizeSlug,
   validateSlug,
   validateSafeUrl,
+  isValidUpiId,
+  buildUpiPaymentHref,
+  validatePaymentUrl,
+  formatSafePaymentUrl,
   generateVCardString,
   computeCardQualityScore,
   sanitizeCardImportJson,
@@ -26,6 +30,33 @@ test('safe URL validator rejects javascript and data schemes', () => {
   assert.equal(validateSafeUrl('nesorx.ai'), true);
   assert.equal(validateSafeUrl('javascript:alert(1)'), false);
   assert.equal(validateSafeUrl('data:text/html,<script>alert(1)</script>'), false);
+});
+
+test('UPI ID and Paytm/payment URL helpers validate safely', () => {
+  assert.equal(isValidUpiId('nesorx@paytm'), true);
+  assert.equal(isValidUpiId('shop.delhi-1@okaxis'), true);
+  assert.equal(isValidUpiId('not-a-upi'), false);
+  assert.equal(isValidUpiId('javascript:alert(1)@ok'), false);
+
+  assert.equal(
+    buildUpiPaymentHref('nesorx@paytm', 'NesorX AI'),
+    'upi://pay?pa=nesorx%40paytm&cu=INR&pn=NesorX+AI',
+  );
+  assert.equal(buildUpiPaymentHref('bad-upi', 'Test'), '');
+
+  assert.equal(validatePaymentUrl('https://paytm.me/AbCd123'), true);
+  assert.equal(validatePaymentUrl('paytm.me/AbCd123'), true);
+  assert.equal(validatePaymentUrl('upi://pay?pa=shop@paytm&pn=Shop&cu=INR'), true);
+  assert.equal(validatePaymentUrl('upi://pay?pa=invalid'), false);
+  assert.equal(validatePaymentUrl('javascript:alert(1)'), false);
+  assert.equal(validatePaymentUrl('data:text/html,<svg onload=alert(1)>'), false);
+
+  assert.equal(formatSafePaymentUrl('paytm.me/demo', 'shop@paytm', 'Shop'), 'https://paytm.me/demo');
+  assert.equal(
+    formatSafePaymentUrl('', 'shop@paytm', 'Shop'),
+    'upi://pay?pa=shop%40paytm&cu=INR&pn=Shop',
+  );
+  assert.equal(formatSafePaymentUrl('javascript:alert(1)', 'bad'), '');
 });
 
 test('vCard generator produces valid RFC-escaped VCF output', () => {

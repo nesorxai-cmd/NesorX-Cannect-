@@ -17,10 +17,10 @@ export interface MotionTimingConfig {
 
 export const ANIMATION_CONFIG = {
   brand: {
-    obsidian: '#0C0C0D',
-    surface: '#151518',
+    obsidian: '#090B12',
+    surface: '#111524',
     white: '#FFFFFF',
-    accent: '#FF4D00',
+    accent: '#4F46E5',
   },
   timings: {
     buttonHover: 180,

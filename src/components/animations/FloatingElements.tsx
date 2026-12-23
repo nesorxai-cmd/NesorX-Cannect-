@@ -14,7 +14,7 @@ export function FloatingElements({ className = '' }: FloatingElementsProps) {
           reducedMotion ? '' : 'animate-nx-aurora'
         }`}
         style={{
-          background: 'radial-gradient(circle, rgba(255,77,0,0.34) 0%, rgba(255,77,0,0) 68%)',
+          background: 'radial-gradient(circle, rgba(79, 70, 229,0.34) 0%, rgba(79, 70, 229,0) 68%)',
         }}
       />
       <div

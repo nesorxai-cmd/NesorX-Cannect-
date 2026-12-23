@@ -46,6 +46,17 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (!welcomeMessage) return;
+    setMessages((prev) => {
+      if (prev.length === 0) return [{ role: 'assistant', content: welcomeMessage }];
+      if (prev.length === 1 && prev[0].role === 'assistant' && prev[0].content !== welcomeMessage) {
+        return [{ role: 'assistant', content: welcomeMessage }];
+      }
+      return prev;
+    });
+  }, [welcomeMessage]);
+
+  useEffect(() => {
     if (open && messages.length > 0) {
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
@@ -93,7 +104,7 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white"
-            style={{ backgroundColor: accentColor || '#FF4D00' }}
+            style={{ backgroundColor: accentColor || '#4F46E5' }}
           >
             <Sparkles className="w-4 h-4" />
           </div>
@@ -118,7 +129,7 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({
       className={
         mode === 'card'
           ? 'w-full rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141417] overflow-hidden'
-          : 'w-full rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] overflow-hidden flex flex-col'
+          : 'w-full rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111524] overflow-hidden flex flex-col'
       }
     >
       {/* Header */}
@@ -126,7 +137,7 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({
         <div className="flex items-center gap-2.5 min-w-0">
           <div
             className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-white"
-            style={{ backgroundColor: accentColor || '#FF4D00' }}
+            style={{ backgroundColor: accentColor || '#4F46E5' }}
           >
             <Bot className="w-4 h-4" />
           </div>
@@ -191,7 +202,7 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({
               <div
                 className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
                   isUser
-                    ? 'bg-zinc-900 text-white dark:bg-[#FF4D00] dark:text-white rounded-br-sm'
+                    ? 'bg-zinc-900 text-white dark:bg-[#4F46E5] dark:text-white rounded-br-sm'
                     : 'bg-zinc-100 text-zinc-900 dark:bg-white/[0.06] dark:text-zinc-100 rounded-bl-sm'
                 }`}
               >
@@ -255,14 +266,14 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({
           placeholder={placeholder}
           disabled={loading}
           maxLength={600}
-          className="flex-1 min-w-0 min-h-[42px] px-3.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#FF4D00]/40"
+          className="flex-1 min-w-0 min-h-[42px] px-3.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/40"
         />
         <button
           type="submit"
           disabled={loading || !input.trim()}
           aria-label="Send message"
           className="min-h-[42px] px-3.5 rounded-xl text-white font-medium text-sm flex items-center justify-center gap-1.5 transition-opacity disabled:opacity-40 shrink-0"
-          style={{ backgroundColor: accentColor || '#FF4D00' }}
+          style={{ backgroundColor: accentColor || '#4F46E5' }}
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
         </button>

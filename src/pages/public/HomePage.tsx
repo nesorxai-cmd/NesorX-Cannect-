@@ -53,11 +53,18 @@ export function HomePage() {
   return (
     <PageTransition>
       {/* HERO */}
-      <section className="border-b border-zinc-200 bg-[#FAFAFA] dark:border-white/10 dark:bg-[#09090B]">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+      <section className="relative overflow-hidden border-b border-slate-200 bg-[#F8FAFC] dark:border-white/10 dark:bg-[#090B12]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[780px] -translate-x-1/2 rounded-full opacity-30 blur-3xl dark:opacity-25"
+          style={{
+            background: 'radial-gradient(circle, rgba(79,70,229,0.5) 0%, rgba(13,148,136,0.28) 45%, transparent 72%)',
+          }}
+        />
+        <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
           <div className="grid grid-cols-1 items-center gap-14 lg:grid-cols-12">
             <div className="lg:col-span-6">
-              <p className="text-sm font-medium text-[#FF4D00]">
+              <p className="text-sm font-semibold text-[#4F46E5] dark:text-[#818CF8]">
                 {BRAND_CONTACT.brandName}
               </p>
 
@@ -79,7 +86,7 @@ export function HomePage() {
               <div className="mt-8 flex flex-wrap items-center gap-5">
                 <Link
                   to="/signup"
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#FF4D00] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#E04400] whitespace-nowrap"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#4F46E5] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#4338CA] whitespace-nowrap"
                 >
                   <span>Create Free Card</span>
                   <ArrowRight className="h-4 w-4" />
@@ -87,7 +94,7 @@ export function HomePage() {
 
                 <Link
                   to="/card/nesorx-ai"
-                  className="inline-flex min-h-[48px] items-center gap-1.5 text-sm font-semibold text-zinc-800 transition-colors hover:text-[#FF4D00] dark:text-zinc-200 dark:hover:text-[#FF4D00] whitespace-nowrap"
+                  className="inline-flex min-h-[48px] items-center gap-1.5 text-sm font-semibold text-zinc-800 transition-colors hover:text-[#4F46E5] dark:text-zinc-200 dark:hover:text-[#4F46E5] dark:hover:text-[#818CF8] whitespace-nowrap"
                 >
                   <span>View live card</span>
                   <ExternalLink className="h-4 w-4" />
@@ -117,7 +124,7 @@ export function HomePage() {
             </div>
 
             <div className="lg:col-span-6">
-              <div className="rounded-3xl border border-zinc-200 bg-white p-4 sm:p-8 dark:border-white/10 dark:bg-[#111113]">
+              <div className="rounded-3xl border border-zinc-200 bg-white p-4 sm:p-8 dark:border-white/10 dark:bg-[#111524]">
                 <Interactive3DCard
                   fullName={BRAND_CONTACT.founders}
                   businessName={BRAND_CONTACT.companyName}
@@ -126,7 +133,7 @@ export function HomePage() {
                   phone={BRAND_CONTACT.whatsappFormatted}
                   location={BRAND_CONTACT.location}
                   slug="nesorx-ai"
-                  accentColor="#FF4D00"
+                  accentColor="#4F46E5"
                 />
               </div>
             </div>
@@ -149,8 +156,8 @@ export function HomePage() {
 
         <div className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-3">
           <ScrollReveal delay={0.04} className="md:col-span-2">
-            <div className="h-full rounded-2xl border border-zinc-200 bg-white p-8 dark:border-white/10 dark:bg-[#111113]">
-              <Sparkles className="h-5 w-5 text-[#FF4D00]" />
+            <div className="h-full rounded-2xl border border-slate-200 bg-gradient-to-br from-indigo-500/[0.06] via-white to-teal-500/[0.05] p-8 dark:border-white/10 dark:from-indigo-500/[0.12] dark:via-[#111524] dark:to-teal-500/[0.08]">
+              <Sparkles className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
               <h3 className="mt-5 text-xl font-bold text-zinc-900 dark:text-white">
                 Dedicated AI assistant for every card, customer, and admin
               </h3>
@@ -161,8 +168,8 @@ export function HomePage() {
           </ScrollReveal>
 
           <ScrollReveal delay={0.08}>
-            <div className="h-full rounded-2xl border border-zinc-200 bg-white p-8 dark:border-white/10 dark:bg-[#111113]">
-              <QrCode className="h-5 w-5 text-[#FF4D00]" />
+            <div className="h-full rounded-2xl border border-slate-200 bg-white p-8 dark:border-white/10 dark:bg-[#111524]">
+              <QrCode className="h-5 w-5 text-teal-600 dark:text-teal-400" />
               <h3 className="mt-5 text-xl font-bold text-zinc-900 dark:text-white">
                 Real QR & save tracking
               </h3>
@@ -173,8 +180,8 @@ export function HomePage() {
           </ScrollReveal>
 
           <ScrollReveal delay={0.12}>
-            <div className="h-full rounded-2xl border border-zinc-200 bg-white p-8 dark:border-white/10 dark:bg-[#111113]">
-              <Download className="h-5 w-5 text-[#FF4D00]" />
+            <div className="h-full rounded-2xl border border-slate-200 bg-white p-8 dark:border-white/10 dark:bg-[#111524]">
+              <Download className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
               <h3 className="mt-5 text-xl font-bold text-zinc-900 dark:text-white">
                 One-tap contact save
               </h3>
@@ -185,8 +192,8 @@ export function HomePage() {
           </ScrollReveal>
 
           <ScrollReveal delay={0.16}>
-            <div className="h-full rounded-2xl border border-zinc-200 bg-white p-8 dark:border-white/10 dark:bg-[#111113]">
-              <Languages className="h-5 w-5 text-[#FF4D00]" />
+            <div className="h-full rounded-2xl border border-slate-200 bg-white p-8 dark:border-white/10 dark:bg-[#111524]">
+              <Languages className="h-5 w-5 text-sky-600 dark:text-sky-400" />
               <h3 className="mt-5 text-xl font-bold text-zinc-900 dark:text-white">
                 English & Hindi ready
               </h3>
@@ -197,10 +204,10 @@ export function HomePage() {
           </ScrollReveal>
 
           <ScrollReveal delay={0.2}>
-            <div className="h-full rounded-2xl border border-zinc-200 bg-white p-8 dark:border-white/10 dark:bg-[#111113]">
-              <Layers className="h-5 w-5 text-[#FF4D00]" />
+            <div className="h-full rounded-2xl border border-slate-200 bg-white p-8 dark:border-white/10 dark:bg-[#111524]">
+              <Layers className="h-5 w-5 text-amber-600 dark:text-amber-400" />
               <h3 className="mt-5 text-xl font-bold text-zinc-900 dark:text-white">
-                15 live studio layouts
+                30 live studio templates
               </h3>
               <p className="mt-2.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                 Switch designs, configure QR & NFC tools, and preview on mobile or desktop with autosave and version history.
@@ -212,7 +219,7 @@ export function HomePage() {
 
       {/* PHYSICAL HARDWARE */}
       {products.length > 0 && (
-        <section className="border-y border-zinc-200 bg-white py-20 dark:border-white/10 dark:bg-[#111113]">
+        <section className="border-y border-zinc-200 bg-white py-20 dark:border-white/10 dark:bg-[#111524]">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -225,7 +232,7 @@ export function HomePage() {
               </div>
               <Link
                 to="/services"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FF4D00] hover:underline"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4F46E5] dark:text-[#818CF8] hover:underline"
               >
                 <span>View all hardware</span>
                 <ArrowRight className="h-4 w-4" />
@@ -235,7 +242,7 @@ export function HomePage() {
             <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
               {products.map((product, i) => (
                 <ScrollReveal key={product.id} delay={i * 0.06}>
-                  <div className="group flex h-full flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-[#FAFAFA] dark:border-white/10 dark:bg-[#09090B]">
+                  <div className="group flex h-full flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-[#FAFAFA] dark:border-white/10 dark:bg-[#090B12]">
                     <div className="aspect-[4/3] w-full overflow-hidden bg-zinc-900">
                       <img
                         src={product.imageUrl}
@@ -259,7 +266,7 @@ export function HomePage() {
                         </span>
                         <Link
                           to="/dashboard/orders"
-                          className="text-sm font-semibold text-[#FF4D00] hover:underline"
+                          className="text-sm font-semibold text-[#4F46E5] dark:text-[#818CF8] hover:underline"
                         >
                           Order →
                         </Link>
@@ -283,7 +290,7 @@ export function HomePage() {
             {
               step: '1',
               title: 'Create your card',
-              desc: 'Pick your link, choose one of 15 designs, and add your contact details in English or Hindi.',
+              desc: 'Pick your link, choose one of 30 designs, and add your contact details in English or Hindi.',
             },
             {
               step: '2',
@@ -298,9 +305,9 @@ export function HomePage() {
           ].map((item) => (
             <div
               key={item.step}
-              className="rounded-2xl border border-zinc-200 bg-white p-7 dark:border-white/10 dark:bg-[#111113]"
+              className="rounded-2xl border border-zinc-200 bg-white p-7 dark:border-white/10 dark:bg-[#111524]"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#FF4D00]/10 text-sm font-bold tabular-nums text-[#FF4D00]">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#4F46E5]/10 text-sm font-bold tabular-nums text-[#4F46E5] dark:text-[#818CF8]">
                 {item.step}
               </span>
               <h3 className="mt-4 text-lg font-bold text-zinc-900 dark:text-white">{item.title}</h3>
@@ -313,7 +320,7 @@ export function HomePage() {
       </section>
 
       {/* PRICING PREVIEW */}
-      <section className="border-y border-zinc-200 bg-white py-20 dark:border-white/10 dark:bg-[#111113]">
+      <section className="border-y border-zinc-200 bg-white py-20 dark:border-white/10 dark:bg-[#111524]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -324,7 +331,7 @@ export function HomePage() {
                 Start free for 60 days. Contact us directly whenever you are ready to upgrade.
               </p>
             </div>
-            <Link to="/pricing" className="text-sm font-semibold text-[#FF4D00] hover:underline">
+            <Link to="/pricing" className="text-sm font-semibold text-[#4F46E5] dark:text-[#818CF8] hover:underline">
               Compare all plans →
             </Link>
           </div>
@@ -335,8 +342,8 @@ export function HomePage() {
                 key={plan.id}
                 className={`flex flex-col justify-between rounded-2xl border p-6 ${
                   plan.highlighted
-                    ? 'border-[#FF4D00] bg-[#FF4D00]/[0.03]'
-                    : 'border-zinc-200 bg-[#FAFAFA] dark:border-white/10 dark:bg-[#09090B]'
+                    ? 'border-[#4F46E5] bg-[#4F46E5]/[0.03]'
+                    : 'border-zinc-200 bg-[#FAFAFA] dark:border-white/10 dark:bg-[#090B12]'
                 }`}
               >
                 <div>
@@ -358,7 +365,7 @@ export function HomePage() {
                   to={plan.id === 'free' ? '/signup' : `/pricing?plan=${plan.id}`}
                   className={`mt-6 inline-flex min-h-[42px] items-center justify-center rounded-xl px-4 text-xs font-semibold transition-colors ${
                     plan.highlighted
-                      ? 'bg-[#FF4D00] text-white hover:bg-[#E04400]'
+                      ? 'bg-[#4F46E5] text-white hover:bg-[#4338CA]'
                       : 'border border-zinc-300 text-zinc-900 hover:bg-zinc-100 dark:border-white/15 dark:text-white dark:hover:bg-white/5'
                   }`}
                 >
@@ -375,7 +382,7 @@ export function HomePage() {
         <h2 className="text-center text-3xl font-bold tracking-[-0.02em] text-zinc-900 dark:text-white">
           Frequently asked questions
         </h2>
-        <div className="mt-10 divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-[#111113]">
+        <div className="mt-10 divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-[#111524]">
           {FAQS.map((item, idx) => {
             const isOpen = openFaq === idx;
             return (
@@ -388,7 +395,7 @@ export function HomePage() {
                 >
                   <span>{item.q}</span>
                   <ChevronDown
-                    className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180 text-[#FF4D00]' : 'text-zinc-400'}`}
+                    className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180 text-[#4F46E5] dark:text-[#818CF8]' : 'text-zinc-400'}`}
                   />
                 </button>
                 {isOpen && (
@@ -404,7 +411,7 @@ export function HomePage() {
 
       {/* FINAL CTA */}
       <section className="mx-auto max-w-7xl px-4 pb-20 sm:px-6 lg:px-8">
-        <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-[#09090B] p-8 text-white sm:p-14 dark:border-white/10">
+        <div className="overflow-hidden rounded-3xl border border-indigo-500/20 bg-gradient-to-br from-[#0F172A] via-[#1E1B4B] to-[#0D2B3E] p-8 text-white sm:p-14">
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <h2 className="text-3xl font-bold tracking-[-0.02em] sm:text-4xl">
@@ -416,7 +423,7 @@ export function HomePage() {
               <div className="mt-7 flex flex-wrap items-center gap-4">
                 <Link
                   to="/signup"
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#FF4D00] px-6 text-sm font-semibold text-white hover:bg-[#E04400]"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#4F46E5] px-6 text-sm font-semibold text-white hover:bg-[#4338CA]"
                 >
                   <span>Create Free Account</span>
                   <ArrowRight className="h-4 w-4" />
@@ -431,7 +438,7 @@ export function HomePage() {
             </div>
             <div className="lg:col-span-5">
               <img
-                src="/src/assets/images/hero_nfc_metal_card_1797510420137.jpg"
+                src="/assets/images/hero_nfc_metal_card_1797510420137.jpg"
                 alt="NesorX NFC Metal Business Card"
                 referrerPolicy="no-referrer"
                 className="aspect-video w-full rounded-2xl border border-white/10 object-cover"

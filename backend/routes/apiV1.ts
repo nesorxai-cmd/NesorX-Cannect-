@@ -25,6 +25,18 @@ import {
   buildWebsiteAssistantPrompt,
   runGeminiAssistant,
 } from '../services/assistant';
+import { BioAiConfigError, analyzeAndGenerateBio } from '../services/bioAi';
+import {
+  autoCreateLeadFromCardMessage,
+  dispatchCrmWebhook,
+  registerGrowthRoutes,
+} from './growthRoutes';
+import { registerInvoiceRoutes } from './invoiceRoutes';
+import {
+  backfillMissingInvoices,
+  ensureInvoiceForPayment,
+  ensureInvoiceForUpgrade,
+} from '../services/invoiceService';
 import {
   aggregateCardAnalytics,
   applyTrackEvent,
@@ -36,16 +48,47 @@ import {
   buildCanonicalCardUrl,
   calculatePlanPrice,
   generateVCardString,
+  isValidUpiId,
   normalizeSlug,
+  validatePaymentUrl,
   validateSafeUrl,
   validateSlug,
 } from '../../src/utils/cardLogic';
+import {
+  mergeCardSafely,
+  normalizeImageDataUrlPrefix,
+} from '../../src/utils/cardMergeLogic';
+import { isDuplicateCardMessage, parseAiMessageCaptureTag } from '../../src/utils/aiMessageCapture';
+import {
+  getTrialDurationMs,
+  isTrialPlanEligible,
+  resolveEffectivePlan,
+} from '../../src/utils/planEntitlements';
+import {
+  PERSONAL_STRING_FIELDS,
+  ensurePersonalCardSlug,
+  projectPersonalInfoForPublic,
+  stripPersonalPinHash,
+  stripPersonalSlugSuffix,
+} from '../../src/utils/personalCardLogic';
 import type {
+  CardAgentConfig,
+  CardGalleryItem,
   CardMessage,
+  CardServiceItem,
+  CardType,
+  ContactInformation,
   DigitalCard,
+  OrderRecord,
   OrderStatus,
+  PersonalCardInfo,
+  PersonalDocumentPhoto,
+  PersonalEmergencyContact,
+  PersonalFieldVisibility,
   PermissionKey,
   PlanId,
+  SupportTicket,
+  UpgradeRequest,
   UserAccount,
   UserRole,
 } from '../../src/types';
@@ -241,6 +284,148 @@ function recordAudit(
   });
 }
 
+function sanitizeAssetKey(raw: unknown, fallbackPrefix: string): string {
+  const str = typeof raw === 'string' ? raw : '';
+  const cleaned = str.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  return cleaned.length >= 2 ? cleaned : `${fallbackPrefix}_${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function isSafeCardImageUrl(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const trimmed = normalizeImageDataUrlPrefix(val);
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:image/')) {
+    return (
+      trimmed.length <= 2_500_000 &&
+      /^data:image\/(jpeg|jpg|png|webp|avif);base64,/i.test(trimmed)
+    );
+  }
+  if (trimmed.startsWith('/assets/') && !trimmed.includes('..') && trimmed.length <= 512) {
+    return true;
+  }
+  return validateSafeUrl(trimmed);
+}
+
+function normalizeOptionalSafeImage(val: unknown, fallback?: string): string {
+  if (val === undefined) return fallback || '';
+  if (typeof val !== 'string') return fallback || '';
+  const trimmed = normalizeImageDataUrlPrefix(val);
+  if (!trimmed) return '';
+  return isSafeCardImageUrl(trimmed) ? trimmed : fallback || '';
+}
+
+function sanitizeCardServices(input: unknown): CardServiceItem[] {
+  if (!Array.isArray(input)) return [];
+  const out: CardServiceItem[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, 120) : '';
+    if (!title) continue;
+    const titleHi = typeof item.titleHi === 'string' ? item.titleHi.trim().slice(0, 120) : undefined;
+    const description = typeof item.description === 'string' ? item.description.trim().slice(0, 500) : '';
+    const descriptionHi =
+      typeof item.descriptionHi === 'string' ? item.descriptionHi.trim().slice(0, 500) : undefined;
+    const price = typeof item.price === 'string' ? item.price.trim().slice(0, 60) : undefined;
+    const category = typeof item.category === 'string' ? item.category.trim().slice(0, 60) : undefined;
+    const normalizedImg = normalizeImageDataUrlPrefix(typeof item.imageUrl === 'string' ? item.imageUrl : '');
+    const imageUrl = isSafeCardImageUrl(normalizedImg) ? normalizedImg : undefined;
+    out.push({
+      id: sanitizeAssetKey(item.id, 'svc'),
+      title,
+      ...(titleHi ? { titleHi } : {}),
+      description,
+      ...(descriptionHi ? { descriptionHi } : {}),
+      ...(price ? { price } : {}),
+      ...(category ? { category } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      visible: item.visible !== false,
+    });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+function sanitizeCardGallery(input: unknown): CardGalleryItem[] {
+  if (!Array.isArray(input)) return [];
+  const out: CardGalleryItem[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const normalizedImg = normalizeImageDataUrlPrefix(typeof item.imageUrl === 'string' ? item.imageUrl : '');
+    if (!isSafeCardImageUrl(normalizedImg)) continue;
+    const caption = typeof item.caption === 'string' ? item.caption.trim().slice(0, 160) : undefined;
+    const captionHi = typeof item.captionHi === 'string' ? item.captionHi.trim().slice(0, 160) : undefined;
+    const createdAt =
+      typeof item.createdAt === 'string' && item.createdAt.trim()
+        ? item.createdAt.trim().slice(0, 64)
+        : new Date().toISOString();
+    out.push({
+      id: sanitizeAssetKey(item.id, 'img'),
+      imageUrl: normalizedImg,
+      ...(caption ? { caption } : {}),
+      ...(captionHi ? { captionHi } : {}),
+      visible: item.visible !== false,
+      createdAt,
+    });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+function sanitizeAgentConfig(input: unknown): CardAgentConfig | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const raw = input as Record<string, unknown>;
+  const tone = ['friendly', 'professional', 'sales', 'luxury'].includes(String(raw.tone))
+    ? (String(raw.tone) as CardAgentConfig['tone'])
+    : 'friendly';
+  const goal = ['support', 'lead_capture', 'booking', 'sales'].includes(String(raw.goal))
+    ? (String(raw.goal) as CardAgentConfig['goal'])
+    : 'support';
+  const agentName = typeof raw.agentName === 'string' ? raw.agentName.trim().slice(0, 60) : undefined;
+  const greeting = typeof raw.greeting === 'string' ? raw.greeting.trim().slice(0, 320) : undefined;
+  const greetingHi = typeof raw.greetingHi === 'string' ? raw.greetingHi.trim().slice(0, 320) : undefined;
+  const customInstructions =
+    typeof raw.customInstructions === 'string' ? raw.customInstructions.trim().slice(0, 1200) : undefined;
+  const bookingUrl =
+    typeof raw.bookingUrl === 'string' && raw.bookingUrl.trim() && validateSafeUrl(raw.bookingUrl.trim())
+      ? raw.bookingUrl.trim().slice(0, 512)
+      : undefined;
+  const quickReplies = Array.isArray(raw.quickReplies)
+    ? raw.quickReplies
+        .filter((q): q is string => typeof q === 'string')
+        .map((q) => q.trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 4)
+    : undefined;
+
+  return {
+    enabled: raw.enabled !== false,
+    ...(agentName ? { agentName } : {}),
+    ...(greeting ? { greeting } : {}),
+    ...(greetingHi ? { greetingHi } : {}),
+    tone,
+    goal,
+    ...(customInstructions ? { customInstructions } : {}),
+    leadCaptureEnabled: Boolean(raw.leadCaptureEnabled),
+    ...(bookingUrl ? { bookingUrl } : {}),
+    ...(quickReplies && quickReplies.length > 0 ? { quickReplies } : {}),
+  };
+}
+
+function resolveCardOwnerPlan(ownerId: string, ownerEmail?: string): PlanId {
+  const dbSnap = store.read();
+  const lowerEmail = ownerEmail?.toLowerCase();
+  const subs = dbSnap.subscriptions
+    .filter(
+      (s) =>
+        s.customerId === ownerId ||
+        (lowerEmail && s.customerEmail && s.customerEmail.toLowerCase() === lowerEmail),
+    )
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  return resolveEffectivePlan(subs[0]);
+}
+
 export function createApiV1Router(): Router {
   const router = Router();
 
@@ -282,18 +467,17 @@ export function createApiV1Router(): Router {
   // ---------------------------------------------------------------------------
   router.get('/auth/me', (req: AuthenticatedRequest, res) => {
     const db = store.read();
-    const hasSuperAdmin = db.users.some((u) => u.role === 'super_admin');
     const googleAuthEnabled = isGoogleAuthConfigured();
     const { token } = extractSessionToken(req);
     const payload = verifySessionToken(token);
     if (!payload) {
-      res.json({ user: null, hasSuperAdmin, googleAuthEnabled });
+      res.json({ user: null, hasSuperAdmin: true, googleAuthEnabled });
       return;
     }
     const user = db.users.find((u) => u.id === payload.uid);
     res.json({
       user: user && user.status !== 'suspended' ? sanitizeUser(user) : null,
-      hasSuperAdmin,
+      hasSuperAdmin: true,
       googleAuthEnabled,
     });
   });
@@ -321,6 +505,12 @@ export function createApiV1Router(): Router {
     }
 
     const emailLower = parsed.data.email.toLowerCase();
+    if (emailLower === INITIAL_ADMIN_EMAIL) {
+      res.status(403).json({
+        error: 'This administrator account can only sign in using "Continue with Google".',
+      });
+      return;
+    }
     const db = store.read();
     const existingAccount = db.users.find(
       (u) => u.email.toLowerCase() === emailLower && (u.passwordHash || u.googleUid || u.authProvider === 'google'),
@@ -441,10 +631,6 @@ export function createApiV1Router(): Router {
       const target = draft.users.find((u) => u.id === user.id);
       if (!target) return;
       target.lastLoginAt = new Date().toISOString();
-      if (target.email.toLowerCase() === INITIAL_ADMIN_EMAIL && target.role !== 'super_admin') {
-        target.role = 'super_admin';
-        target.permissions = [...ALL_PERMISSIONS];
-      }
       loginUser = { ...target };
     });
 
@@ -515,6 +701,19 @@ export function createApiV1Router(): Router {
           target.role = 'super_admin';
           target.permissions = [...ALL_PERMISSIONS];
         }
+        // Automatically re-bind any cards/upgrades created under this verified email after server updates
+        const lowerEmail = target.email.toLowerCase();
+        for (const c of draft.cards) {
+          if (c.ownerEmail && c.ownerEmail.toLowerCase() === lowerEmail && c.ownerId !== target.id) {
+            c.ownerId = target.id;
+            c.ownerEmail = target.email;
+          }
+        }
+        for (const u of draft.upgradeRequests) {
+          if (u.email.toLowerCase() === lowerEmail && u.customerId !== target.id) {
+            u.customerId = target.id;
+          }
+        }
         updatedUser = { ...target };
       });
 
@@ -574,6 +773,19 @@ export function createApiV1Router(): Router {
         link: '/dashboard/cards/new',
         createdAt: now,
       });
+      // Automatically reclaim any cards/upgrade requests previously backed up under this verified Google email
+      const lowerEmail = identity.email.toLowerCase();
+      for (const c of draft.cards) {
+        if (c.ownerEmail && c.ownerEmail.toLowerCase() === lowerEmail && c.ownerId !== userId) {
+          c.ownerId = userId;
+          c.ownerEmail = identity.email;
+        }
+      }
+      for (const u of draft.upgradeRequests) {
+        if (u.email.toLowerCase() === lowerEmail && u.customerId !== userId) {
+          u.customerId = userId;
+        }
+      }
     });
 
     recordAudit(userId, newUser.role, 'auth.google_signup', 'user', userId, 'success');
@@ -581,58 +793,11 @@ export function createApiV1Router(): Router {
     res.status(201).json({ user: sanitizeUser(newUser), token });
   });
 
-  router.post('/auth/bootstrap-admin', (req, res) => {
-    const db = store.read();
-    const alreadyHasSuperAdmin = db.users.some((u) => u.role === 'super_admin');
-    if (alreadyHasSuperAdmin) {
-      res.status(403).json({ error: 'Super Admin bootstrap is locked because an administrator already exists.' });
-      return;
-    }
-
-    const configuredToken = process.env.ADMIN_BOOTSTRAP_TOKEN;
-    if (configuredToken && configuredToken !== 'replace-with-one-time-admin-bootstrap-token') {
-      if (req.body?.bootstrapToken !== configuredToken) {
-        res.status(403).json({ error: 'Invalid bootstrap token.' });
-        return;
-      }
-    }
-
-    const schema = z.object({
-      fullName: z.string().trim().min(2).max(100),
-      email: z.string().trim().email().max(120),
-      password: z.string().min(8).max(128),
+  router.post('/auth/bootstrap-admin', (_req, res) => {
+    recordAudit('anonymous', 'public', 'admin.bootstrap_blocked', 'user', 'bootstrap', 'denied');
+    res.status(403).json({
+      error: 'First-run Super Admin setup is permanently disabled. Sign in with the authorized Google administrator account.',
     });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid Super Admin details.' });
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const adminId = `adm_${crypto.randomUUID().slice(0, 8)}`;
-    const adminUser: StoredUser = {
-      id: adminId,
-      fullName: parsed.data.fullName,
-      email: parsed.data.email.toLowerCase(),
-      businessName: 'NesorX AI',
-      role: 'super_admin',
-      permissions: ALL_PERMISSIONS,
-      status: 'active',
-      emailVerified: true,
-      mfaEnabled: false,
-      preferredLanguage: 'en',
-      authProvider: 'password',
-      createdAt: now,
-      lastLoginAt: now,
-      passwordHash: hashPassword(parsed.data.password),
-    };
-
-    store.mutate((draft) => {
-      draft.users.push(adminUser);
-    });
-    recordAudit(adminId, 'super_admin', 'admin.bootstrapped', 'user', adminId, 'success');
-    const token = setSessionCookie(req, res, adminUser);
-    res.status(201).json({ user: sanitizeUser(adminUser), token });
   });
 
   router.post('/auth/logout', (req, res) => {
@@ -695,29 +860,77 @@ export function createApiV1Router(): Router {
       .map((c) => ({
         ...c,
         ownerId: undefined, // Never leak owner ID on public endpoints
+        personalInfo: projectPersonalInfoForPublic(c.personalInfo)?.cardPersonal,
       }));
     res.json({ cards });
   });
 
   router.get('/public/cards/:slug', (req, res) => {
     const slug = normalizeSlug(req.params.slug || '');
+    const soft = req.query.soft === '1' || req.query.soft === 'true';
     const card = store.read().cards.find((c) => c.slug === slug);
     if (!card) {
+      if (soft) {
+        res.json({ card: null, found: false, reason: 'not_found' });
+        return;
+      }
       res.status(404).json({ error: 'Digital business card not found.' });
       return;
     }
     if (card.status !== 'published' || !card.isPublic) {
+      if (soft) {
+        res.json({ card: null, found: false, reason: 'private' });
+        return;
+      }
       res.status(404).json({ error: 'This digital business card is currently private or unpublished.' });
       return;
     }
     if (card.expiresAt && new Date(card.expiresAt).getTime() < Date.now()) {
+      if (soft) {
+        res.json({ card: null, found: false, reason: 'expired' });
+        return;
+      }
       res.status(410).json({ error: 'This trial card has expired.' });
       return;
     }
 
-    // Filter out private owner fields and internal analytics from public view
-    const { ownerId: _, versions: __, analytics: ___, ...publicCard } = card;
-    res.json({ card: publicCard });
+    // Filter out private owner fields, internal analytics, and hidden/PIN-locked personal details
+    const ownerPlan = resolveCardOwnerPlan(card.ownerId, card.ownerEmail);
+    const { ownerId: _, versions: __, analytics: ___, linkedCardId: ____, personalInfo: rawPersonal, ...publicCard } = card;
+    const projectedPersonal = projectPersonalInfoForPublic(rawPersonal);
+    res.json({
+      card: {
+        ...publicCard,
+        ownerPlan,
+        personalInfo: projectedPersonal?.cardPersonal,
+      },
+    });
+  });
+
+  // Rate-limited Emergency / Police PIN unlock for PIN-protected personal card fields
+  router.post('/public/cards/:slug/unlock-personal', (req, res) => {
+    const ip = req.ip || 'local';
+    const slug = normalizeSlug(req.params.slug || '');
+    if (!checkRateLimit(`unlock_pin:${ip}:${slug}`, 5, 15 * 60_000)) {
+      res.status(429).json({ error: 'Too many PIN attempts. Please wait 15 minutes and try again.' });
+      return;
+    }
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!/^\d{4,6}$/.test(pin)) {
+      res.status(400).json({ error: 'Enter a valid 4 to 6 digit numeric PIN.' });
+      return;
+    }
+    const card = store.read().cards.find((c) => c.slug === slug && c.status === 'published' && c.isPublic);
+    if (!card || !card.personalInfo?.emergencyPinHash) {
+      res.status(404).json({ error: 'No PIN-protected details found for this card.' });
+      return;
+    }
+    if (!verifyPassword(pin, card.personalInfo.emergencyPinHash)) {
+      res.status(401).json({ error: 'Incorrect Emergency / Verification PIN.' });
+      return;
+    }
+    const unlocked = projectPersonalInfoForPublic(card.personalInfo, { unlocked: true });
+    res.json({ ok: true, personalInfo: unlocked?.cardPersonal });
   });
 
   // Real persistent analytics tracking for public cards
@@ -740,7 +953,8 @@ export function createApiV1Router(): Router {
       return target.analytics;
     });
     if (!updated) {
-      res.status(404).json({ error: 'Published card not found.' });
+      // Best-effort telemetry: avoid noisy 404 failed-request metrics for cloud-only or draft cards
+      res.json({ ok: false, skipped: true });
       return;
     }
     res.json({ ok: true });
@@ -772,6 +986,14 @@ export function createApiV1Router(): Router {
       if (!Array.isArray(draft.cardMessages)) {
         draft.cardMessages = [];
       }
+      const existingDup = isDuplicateCardMessage(draft.cardMessages, {
+        cardId: target.id,
+        senderPhone: parsed.data.senderPhone,
+        message: parsed.data.message,
+      });
+      if (existingDup) {
+        return { entry: existingDup, autoLead: null, ownerId: target.ownerId, deduped: true as const };
+      }
       const now = new Date().toISOString();
       const entry: CardMessage = {
         id: `msg_${crypto.randomBytes(4).toString('hex')}`,
@@ -798,14 +1020,26 @@ export function createApiV1Router(): Router {
         link: '/dashboard/messages',
         createdAt: now,
       });
-      return entry;
+      const autoLead = autoCreateLeadFromCardMessage(draft, target, entry);
+      return { entry, autoLead, ownerId: target.ownerId, deduped: false as const };
     });
 
     if (!saved) {
       res.status(404).json({ error: 'Published card not found.' });
       return;
     }
-    res.status(201).json({ ok: true, id: saved.id });
+    if (!saved.deduped && saved.autoLead) {
+      const crmCfg = (store.read().crmIntegrations || []).find((i) => i.ownerId === saved.ownerId);
+      if (crmCfg && crmCfg.autoSync && crmCfg.provider !== 'none' && crmCfg.webhookUrl) {
+        void dispatchCrmWebhook(saved.ownerId, [saved.autoLead]);
+      }
+    }
+    res.status(saved.deduped ? 200 : 201).json({
+      ok: true,
+      id: saved.entry.id,
+      ...(saved.autoLead ? { leadId: saved.autoLead.id } : {}),
+      ...(saved.deduped ? { deduplicated: true } : {}),
+    });
   });
 
   // Scoped AI Assistant inside each public Digital Card (ONLY answers about that card's owner)
@@ -841,16 +1075,103 @@ export function createApiV1Router(): Router {
     }
 
     try {
-      const reply = await runGeminiAssistant({
-        systemInstruction: buildCardAssistantPrompt(card),
+      const ownerPlan = resolveCardOwnerPlan(card.ownerId, card.ownerEmail);
+      const rawReply = await runGeminiAssistant({
+        systemInstruction: buildCardAssistantPrompt(card, ownerPlan),
         message: parsed.data.message,
         history: parsed.data.history || [],
       });
+      const { cleanReply, captured } = parseAiMessageCaptureTag(rawReply);
+
+      let savedMessage: {
+        id: string;
+        cardId: string;
+        cardSlug: string;
+        cardTitle: string;
+        senderName: string;
+        senderPhone: string;
+        senderEmail?: string;
+        message: string;
+      } | undefined;
+      let autoLeadToSync: { ownerId: string; lead: ReturnType<typeof autoCreateLeadFromCardMessage> } | undefined;
+
       store.mutate((draft) => {
         const target = draft.cards.find((c) => c.id === card.id);
-        if (target) target.analytics = applyTrackEvent(target.analytics, 'ai_question');
+        if (!target) return;
+        target.analytics = applyTrackEvent(target.analytics, 'ai_question');
+
+        if (captured) {
+          const now = new Date().toISOString();
+          if (!Array.isArray(draft.cardMessages)) {
+            draft.cardMessages = [];
+          }
+          const formattedMsg = captured.message.startsWith('[Via Card AI]')
+            ? captured.message
+            : `[Via Card AI] ${captured.message}`;
+          const existingDup = isDuplicateCardMessage(draft.cardMessages, {
+            cardId: target.id,
+            senderPhone: captured.senderPhone,
+            message: formattedMsg,
+          });
+          if (existingDup) {
+            return;
+          }
+          const entry: CardMessage = {
+            id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+            cardId: target.id,
+            cardSlug: target.slug,
+            cardTitle: target.title || target.business.businessName || target.profile.fullName,
+            ownerId: target.ownerId,
+            senderName: captured.senderName,
+            senderPhone: captured.senderPhone,
+            senderEmail: captured.senderEmail,
+            message: formattedMsg,
+            read: false,
+            createdAt: now,
+          };
+          draft.cardMessages.unshift(entry);
+          target.analytics = applyTrackEvent(target.analytics, 'message_sent', now);
+          draft.notifications.unshift({
+            id: `ntf_${crypto.randomBytes(4).toString('hex')}`,
+            userId: target.ownerId,
+            category: 'card',
+            title: `New AI Message on ${target.business.businessName || target.profile.fullName}`,
+            message: `${entry.senderName} (${entry.senderPhone}): ${captured.message.slice(0, 100)}`,
+            read: false,
+            link: '/dashboard/messages',
+            createdAt: now,
+          });
+          const autoLead = autoCreateLeadFromCardMessage(draft, target, entry);
+          autoLeadToSync = { ownerId: target.ownerId, lead: autoLead };
+          savedMessage = {
+            id: entry.id,
+            cardId: entry.cardId,
+            cardSlug: entry.cardSlug,
+            cardTitle: entry.cardTitle,
+            senderName: entry.senderName,
+            senderPhone: entry.senderPhone,
+            senderEmail: entry.senderEmail,
+            message: entry.message,
+          };
+        }
       });
-      res.json({ reply });
+
+      if (autoLeadToSync) {
+        const crmCfg = (store.read().crmIntegrations || []).find((i) => i.ownerId === autoLeadToSync!.ownerId);
+        if (crmCfg && crmCfg.autoSync && crmCfg.provider !== 'none' && crmCfg.webhookUrl) {
+          void dispatchCrmWebhook(autoLeadToSync.ownerId, [autoLeadToSync.lead]);
+        }
+      }
+
+      const fallbackReply = savedMessage
+        ? `Thank you ${savedMessage.senderName}! I have sent your message directly to ${card.profile.fullName}'s dashboard.`
+        : 'How can I help you with this card?';
+
+      res.json({
+        reply: cleanReply || fallbackReply,
+        messageSent: Boolean(savedMessage),
+        ...(savedMessage ? { savedMessage } : {}),
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to reach AI Assistant right now.';
       res.status(503).json({ error: msg });
@@ -921,7 +1242,29 @@ export function createApiV1Router(): Router {
     const priceInr = calculatePlanPrice(parsed.data.planId, parsed.data.billingCycle);
     const message = `[PLAN UPGRADE: ${parsed.data.planId.toUpperCase()} / ${parsed.data.billingCycle} · ₹${priceInr.toLocaleString('en-IN')}] ${parsed.data.note || 'Requested callback for plan activation.'}`;
 
+    let createdRequest: UpgradeRequest | null = null;
     store.mutate((draft) => {
+      if (!Array.isArray(draft.upgradeRequests)) {
+        draft.upgradeRequests = [];
+      }
+      const matchedUser = draft.users.find(
+        (u) => u.email.toLowerCase() === parsed.data.email.toLowerCase(),
+      );
+      createdRequest = {
+        id,
+        customerId: matchedUser?.id,
+        name: parsed.data.name,
+        email: parsed.data.email,
+        phone: parsed.data.phone,
+        planId: parsed.data.planId,
+        billingCycle: parsed.data.billingCycle,
+        amountInr: priceInr,
+        note: parsed.data.note || undefined,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      };
+      draft.upgradeRequests.unshift(createdRequest);
       draft.contactInquiries.unshift({
         id,
         name: parsed.data.name,
@@ -941,13 +1284,13 @@ export function createApiV1Router(): Router {
             title: `Upgrade Request: ${parsed.data.planId.toUpperCase()} (${parsed.data.name})`,
             message: `${parsed.data.phone} · ${parsed.data.email} requested ${parsed.data.planId} (${parsed.data.billingCycle}).`,
             read: false,
-            link: '/admin/support',
+            link: '/admin/upgrades',
             createdAt: now,
           });
         });
     });
 
-    res.status(201).json({ ok: true, referenceId: id });
+    res.status(201).json({ ok: true, referenceId: id, request: createdRequest });
   });
 
   router.get('/public/qr/:slug', async (req, res) => {
@@ -1009,13 +1352,25 @@ export function createApiV1Router(): Router {
   // CUSTOMER PROTECTED ENDPOINTS (OWNERSHIP ENFORCED)
   // ---------------------------------------------------------------------------
   router.get('/cards', requireAuth, (req: AuthenticatedRequest, res) => {
-    const userId = req.currentUser!.id;
-    const cards = store.read().cards.filter((c) => c.ownerId === userId);
+    const user = req.currentUser!;
+    const lowerEmail = user.email.toLowerCase();
+    const cards = store.read().cards
+      .filter(
+        (c) =>
+          c.ownerId === user.id ||
+          (user.emailVerified && c.ownerEmail && c.ownerEmail.toLowerCase() === lowerEmail),
+      )
+      .map(formatOwnerCard);
     res.json({ cards });
   });
 
   router.get('/cards/check-slug/:slug', requireAuth, (req: AuthenticatedRequest, res) => {
-    const normalized = normalizeSlug(req.params.slug || '');
+    const requestedType = req.query.cardType === 'personal' ? 'personal' : 'business';
+    const baseNormalized = normalizeSlug(req.params.slug || '');
+    const normalized =
+      requestedType === 'personal'
+        ? ensurePersonalCardSlug(baseNormalized)
+        : baseNormalized;
     const check = validateSlug(normalized);
     if (!check.valid) {
       res.json({ available: false, normalized, reason: check.reason });
@@ -1032,7 +1387,12 @@ export function createApiV1Router(): Router {
 
   router.post('/cards', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
-    const rawSlug = normalizeSlug(req.body?.slug || req.body?.title || `card-${Date.now()}`);
+    const cardType = sanitizeCardType(req.body?.cardType);
+    const inputSlug = normalizeSlug(req.body?.slug || req.body?.title || `card-${Date.now()}`);
+    const rawSlug =
+      cardType === 'personal'
+        ? ensurePersonalCardSlug(inputSlug, req.body?.profile?.fullName || user.fullName)
+        : inputSlug;
     const slugCheck = validateSlug(rawSlug);
     if (!slugCheck.valid) {
       res.status(400).json({ error: slugCheck.reason });
@@ -1048,6 +1408,7 @@ export function createApiV1Router(): Router {
     const card: DigitalCard = {
       id: `card_${crypto.randomUUID().slice(0, 10)}`,
       ownerId: user.id,
+      ownerEmail: user.email,
       slug: rawSlug,
       title: String(req.body?.title || `${user.fullName} Card`).slice(0, 120),
       status: req.body?.status === 'published' ? 'published' : 'draft',
@@ -1061,34 +1422,51 @@ export function createApiV1Router(): Router {
         jobTitleHi: req.body?.profile?.jobTitleHi || '',
         bio: String(req.body?.profile?.bio || '').slice(0, 600),
         bioHi: req.body?.profile?.bioHi || '',
-        profileImage: req.body?.profile?.profileImage || '',
-        coverImage: req.body?.profile?.coverImage || '',
+        profileImage: normalizeOptionalSafeImage(req.body?.profile?.profileImage),
+        coverImage: normalizeOptionalSafeImage(req.body?.profile?.coverImage),
       },
       business: {
         businessName: String(req.body?.business?.businessName || user.businessName || 'My Business').slice(0, 120),
         businessNameHi: req.body?.business?.businessNameHi || '',
-        businessLogo: req.body?.business?.businessLogo || '',
+        businessLogo: normalizeOptionalSafeImage(req.body?.business?.businessLogo),
         tagline: String(req.body?.business?.tagline || '').slice(0, 200),
         category: req.body?.business?.category || 'startup',
         address: String(req.body?.business?.address || '').slice(0, 240),
         addressHi: req.body?.business?.addressHi || '',
         businessHours: String(req.body?.business?.businessHours || '').slice(0, 120),
       },
-      contact: {
-        phone: String(req.body?.contact?.phone || user.phone || '').slice(0, 32),
-        whatsapp: String(req.body?.contact?.whatsapp || user.phone || '').slice(0, 32),
-        email: String(req.body?.contact?.email || user.email).slice(0, 120),
-        website: req.body?.contact?.website && validateSafeUrl(req.body.contact.website) ? req.body.contact.website : '',
-      },
+      contact: sanitizeContactInfo(req.body?.contact, {
+        phone: user.phone || '',
+        whatsapp: user.phone || '',
+        email: user.email,
+        website: '',
+      }),
       socialLinks: Array.isArray(req.body?.socialLinks)
         ? req.body.socialLinks.filter((l: { url?: string }) => !l?.url || validateSafeUrl(l.url))
         : [],
       sections: Array.isArray(req.body?.sections) ? req.body.sections : [],
+      services: sanitizeCardServices(req.body?.services),
+      gallery: sanitizeCardGallery(req.body?.gallery),
+      agentConfig: sanitizeAgentConfig(req.body?.agentConfig),
+      department: typeof req.body?.department === 'string' ? req.body.department.trim().slice(0, 60) : undefined,
+      cardType,
+      linkedCardId:
+        typeof req.body?.linkedCardId === 'string' &&
+        db.cards.some(
+          (c) =>
+            c.id === req.body.linkedCardId &&
+            (c.ownerId === user.id ||
+              (user.emailVerified && c.ownerEmail?.toLowerCase() === user.email.toLowerCase())),
+        )
+          ? req.body.linkedCardId
+          : undefined,
+      personalInfo: sanitizePersonalInfo(req.body?.personalInfo),
+      nfcLanding: sanitizeNfcLanding(req.body?.nfcLanding),
       theme: req.body?.theme || {
-        backgroundColor: '#0C0C0D',
-        surfaceColor: '#151518',
+        backgroundColor: '#090B12',
+        surfaceColor: '#111524',
         textColor: '#FFFFFF',
-        accentColor: '#FF4D00',
+        accentColor: '#4F46E5',
         borderRadius: 'lg',
         buttonStyle: 'solid',
         fontScale: 'standard',
@@ -1103,7 +1481,7 @@ export function createApiV1Router(): Router {
       draft.cards.unshift(card);
     });
     recordAudit(user.id, user.role, 'card.created', 'digital_card', card.id, 'success');
-    res.status(201).json({ card });
+    res.status(201).json({ card: formatOwnerCard(card) });
   });
 
   router.put('/cards/:id', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -1115,7 +1493,11 @@ export function createApiV1Router(): Router {
       res.status(404).json({ error: 'Card not found.' });
       return;
     }
-    if (existing.ownerId !== user.id) {
+    const ownsByEmail =
+      user.emailVerified &&
+      Boolean(existing.ownerEmail) &&
+      existing.ownerEmail!.toLowerCase() === user.email.toLowerCase();
+    if (existing.ownerId !== user.id && !ownsByEmail) {
       res.status(403).json({ error: 'You do not have permission to edit this card.' });
       return;
     }
@@ -1129,7 +1511,12 @@ export function createApiV1Router(): Router {
       return;
     }
 
-    const nextSlug = req.body?.slug ? normalizeSlug(req.body.slug) : existing.slug;
+    const nextCardType = req.body?.cardType !== undefined ? sanitizeCardType(req.body.cardType) : (existing.cardType || 'business');
+    const candidateSlug = req.body?.slug ? normalizeSlug(req.body.slug) : existing.slug;
+    const nextSlug =
+      nextCardType === 'personal'
+        ? ensurePersonalCardSlug(candidateSlug, req.body?.profile?.fullName || existing.profile.fullName)
+        : candidateSlug;
     if (nextSlug !== existing.slug) {
       const slugCheck = validateSlug(nextSlug);
       if (!slugCheck.valid) {
@@ -1172,19 +1559,52 @@ export function createApiV1Router(): Router {
         : curr.status;
       const nextCard: DigitalCard = {
         ...curr,
+        ownerId: user.id,
+        ownerEmail: curr.ownerEmail || user.email,
         slug: nextSlug,
         title: req.body?.title ? String(req.body.title).slice(0, 120) : curr.title,
         status: nextStatus,
         isPublic: nextStatus === 'published',
         templateId: req.body?.templateId || curr.templateId,
         language: req.body?.language || curr.language,
-        profile: req.body?.profile || curr.profile,
-        business: req.body?.business || curr.business,
-        contact: req.body?.contact || curr.contact,
+        profile: req.body?.profile
+          ? {
+              ...curr.profile,
+              ...req.body.profile,
+              profileImage: normalizeOptionalSafeImage(req.body.profile.profileImage, curr.profile.profileImage),
+              coverImage: normalizeOptionalSafeImage(req.body.profile.coverImage, curr.profile.coverImage),
+            }
+          : curr.profile,
+        business: req.body?.business
+          ? {
+              ...curr.business,
+              ...req.body.business,
+              businessLogo: normalizeOptionalSafeImage(req.body.business.businessLogo, curr.business.businessLogo),
+            }
+          : curr.business,
+        contact: req.body?.contact !== undefined ? sanitizeContactInfo(req.body.contact, curr.contact) : curr.contact,
         socialLinks: Array.isArray(req.body?.socialLinks)
           ? req.body.socialLinks.filter((l: { url?: string }) => !l?.url || validateSafeUrl(l.url))
           : curr.socialLinks,
         sections: Array.isArray(req.body?.sections) ? req.body.sections : curr.sections,
+        services: Array.isArray(req.body?.services) ? sanitizeCardServices(req.body.services) : curr.services,
+        gallery: Array.isArray(req.body?.gallery) ? sanitizeCardGallery(req.body.gallery) : curr.gallery,
+        agentConfig: req.body?.agentConfig !== undefined ? sanitizeAgentConfig(req.body.agentConfig) : curr.agentConfig,
+        department: typeof req.body?.department === 'string' ? req.body.department.trim().slice(0, 60) : curr.department,
+        cardType: nextCardType,
+        linkedCardId:
+          typeof req.body?.linkedCardId === 'string' &&
+          req.body.linkedCardId !== cardId &&
+          draft.cards.some(
+            (c) =>
+              c.id === req.body.linkedCardId &&
+              (c.ownerId === user.id ||
+                (user.emailVerified && c.ownerEmail?.toLowerCase() === user.email.toLowerCase())),
+          )
+            ? req.body.linkedCardId
+            : curr.linkedCardId,
+        personalInfo: req.body?.personalInfo !== undefined ? sanitizePersonalInfo(req.body.personalInfo, curr.personalInfo) : curr.personalInfo,
+        nfcLanding: req.body?.nfcLanding !== undefined ? sanitizeNfcLanding(req.body.nfcLanding) : curr.nfcLanding,
         theme: req.body?.theme || curr.theme,
         version: curr.version + 1,
         versions: [
@@ -1203,7 +1623,142 @@ export function createApiV1Router(): Router {
     });
 
     recordAudit(user.id, user.role, 'card.updated', 'digital_card', cardId, 'success');
-    res.json({ card: updated });
+    res.json({ card: formatOwnerCard(updated) });
+  });
+
+  // One-click separate companion card creator (Business <-> Personal on the same account)
+  router.post('/cards/:id/create-paired', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const sourceId = req.params.id;
+    const db = store.read();
+    const source = db.cards.find((c) => c.id === sourceId);
+    if (!source) {
+      res.status(404).json({ error: 'Source card not found.' });
+      return;
+    }
+    const ownsSource =
+      source.ownerId === user.id ||
+      (user.emailVerified &&
+        Boolean(source.ownerEmail) &&
+        source.ownerEmail!.toLowerCase() === user.email.toLowerCase());
+    if (!ownsSource) {
+      res.status(403).json({ error: 'You do not have permission to pair this card.' });
+      return;
+    }
+
+    const sourceType: CardType = source.cardType === 'personal' ? 'personal' : 'business';
+    const targetType: CardType = sourceType === 'personal' ? 'business' : 'personal';
+
+    // If already linked to an existing card owned by the same user, return it directly
+    if (source.linkedCardId) {
+      const existingPaired = db.cards.find(
+        (c) =>
+          c.id === source.linkedCardId &&
+          (c.ownerId === user.id ||
+            (user.emailVerified && c.ownerEmail?.toLowerCase() === user.email.toLowerCase())),
+      );
+      if (existingPaired) {
+        res.json({ card: formatOwnerCard(existingPaired), alreadyExists: true });
+        return;
+      }
+    }
+
+    const baseName = source.profile.fullName || user.fullName || 'my-card';
+    const baseSlug = stripPersonalSlugSuffix(source.slug || baseName);
+    let candidateSlug =
+      targetType === 'personal' ? ensurePersonalCardSlug(baseSlug, baseName) : baseSlug;
+    let attempt = 0;
+    while (db.cards.some((c) => c.slug === candidateSlug) && attempt < 10) {
+      const rand = Math.random().toString(36).slice(2, 5);
+      candidateSlug =
+        targetType === 'personal'
+          ? ensurePersonalCardSlug(`${baseSlug.slice(0, 32)}-${rand}`, baseName)
+          : `${baseSlug.slice(0, 38)}-${rand}`;
+      attempt += 1;
+    }
+    if (db.cards.some((c) => c.slug === candidateSlug)) {
+      res.status(409).json({ error: 'Could not allocate a unique slug. Please try again.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const pairedCard: DigitalCard = {
+      id: `card_${crypto.randomUUID().slice(0, 10)}`,
+      ownerId: user.id,
+      ownerEmail: user.email,
+      slug: candidateSlug,
+      title:
+        targetType === 'personal'
+          ? `${source.profile.fullName || user.fullName} — Personal Card`
+          : `${user.businessName || source.profile.fullName || user.fullName} — Business Card`,
+      status: 'draft',
+      isPublic: false,
+      templateId: source.templateId || 'orange-tech',
+      language: source.language || 'bilingual',
+      cardType: targetType,
+      linkedCardId: source.id,
+      profile: {
+        fullName: source.profile.fullName || user.fullName,
+        fullNameHi: source.profile.fullNameHi || '',
+        jobTitle:
+          targetType === 'personal'
+            ? source.profile.jobTitle || 'Personal Identity Card'
+            : source.profile.jobTitle || 'Founder / Professional',
+        jobTitleHi: source.profile.jobTitleHi || '',
+        bio: '',
+        bioHi: '',
+        profileImage: source.profile.profileImage || '',
+        coverImage: '',
+      },
+      business: {
+        businessName:
+          targetType === 'personal'
+            ? 'Personal ID'
+            : user.businessName || source.profile.fullName || 'My Business',
+        businessNameHi: '',
+        businessLogo: '',
+        tagline: '',
+        category: targetType === 'personal' ? 'individual' : source.business.category || 'startup',
+        address: '',
+        addressHi: '',
+        businessHours: targetType === 'personal' ? '' : 'Mon – Sat · 10:00 AM – 7:00 PM',
+      },
+      contact: {
+        phone: source.contact.phone || user.phone || '',
+        whatsapp: source.contact.whatsapp || source.contact.phone || user.phone || '',
+        email: source.contact.email || user.email,
+        website: targetType === 'personal' ? '' : source.contact.website || '',
+      },
+      socialLinks: [],
+      sections: [],
+      services: [],
+      gallery: [],
+      personalInfo:
+        targetType === 'personal'
+          ? {
+              hideAllSensitive: false,
+              visibility: {},
+              documents: [],
+            }
+          : undefined,
+      theme: { ...source.theme },
+      version: 1,
+      versions: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    store.mutate((draft) => {
+      draft.cards.unshift(pairedCard);
+      const srcTarget = draft.cards.find((c) => c.id === source.id);
+      if (srcTarget) {
+        srcTarget.linkedCardId = pairedCard.id;
+        srcTarget.updatedAt = now;
+      }
+    });
+
+    recordAudit(user.id, user.role, 'card.paired_created', 'digital_card', pairedCard.id, 'success');
+    res.status(201).json({ card: formatOwnerCard(pairedCard), alreadyExists: false });
   });
 
   // One-click owner status toggle (publish / unpublish / draft) without full-payload version race
@@ -1224,7 +1779,11 @@ export function createApiV1Router(): Router {
       res.status(404).json({ error: 'Card not found.' });
       return;
     }
-    if (existing.ownerId !== user.id) {
+    const ownsByEmail =
+      user.emailVerified &&
+      Boolean(existing.ownerEmail) &&
+      existing.ownerEmail!.toLowerCase() === user.email.toLowerCase();
+    if (existing.ownerId !== user.id && !ownsByEmail) {
       res.status(403).json({ error: 'You do not have permission to update this card.' });
       return;
     }
@@ -1232,6 +1791,8 @@ export function createApiV1Router(): Router {
     const updated = store.mutate((draft) => {
       const target = draft.cards.find((c) => c.id === cardId);
       if (!target) return null;
+      target.ownerId = user.id;
+      target.ownerEmail = target.ownerEmail || user.email;
       target.status = parsed.data.status;
       target.isPublic = parsed.data.status === 'published';
       target.updatedAt = new Date().toISOString();
@@ -1240,7 +1801,7 @@ export function createApiV1Router(): Router {
     });
 
     recordAudit(user.id, user.role, `card.status_${parsed.data.status}`, 'digital_card', cardId, 'success');
-    res.json({ card: updated });
+    res.json({ card: updated ? formatOwnerCard(updated) : null });
   });
 
   router.delete('/cards/:id', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -1251,7 +1812,11 @@ export function createApiV1Router(): Router {
       res.status(404).json({ error: 'Card not found.' });
       return;
     }
-    if (existing.ownerId !== user.id) {
+    const ownsByEmail =
+      user.emailVerified &&
+      Boolean(existing.ownerEmail) &&
+      existing.ownerEmail!.toLowerCase() === user.email.toLowerCase();
+    if (existing.ownerId !== user.id && !ownsByEmail) {
       res.status(403).json({ error: 'You cannot delete another customer’s card.' });
       return;
     }
@@ -1265,10 +1830,19 @@ export function createApiV1Router(): Router {
   // Restore/hydrate cards from persistent Firestore cloud backup back into server store after app updates
   router.post('/cards/sync', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
+    const userEmailLower = user.email.toLowerCase();
     const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
     const incomingList = Array.isArray(req.body?.cards) ? (req.body.cards as DigitalCard[]).slice(0, 100) : [];
     if (incomingList.length === 0) {
-      res.json({ synced: 0, cards: store.read().cards.filter((c) => isAdminUser || c.ownerId === user.id) });
+      res.json({
+        synced: 0,
+        cards: store.read().cards.filter(
+          (c) =>
+            isAdminUser ||
+            c.ownerId === user.id ||
+            (user.emailVerified && c.ownerEmail && c.ownerEmail.toLowerCase() === userEmailLower),
+        ),
+      });
       return;
     }
 
@@ -1280,45 +1854,82 @@ export function createApiV1Router(): Router {
         const cleanSlug = normalizeSlug(raw.slug);
         if (!cleanId || cleanSlug.length < 3) continue;
 
+        const rawEmail = raw.ownerEmail ? String(raw.ownerEmail).trim().slice(0, 120) : '';
+        const rawEmailLower = rawEmail.toLowerCase();
+
         const existingById = draft.cards.find((c) => c.id === cleanId);
         if (existingById) {
-          if (existingById.ownerId !== user.id && !isAdminUser) continue;
+          const emailMatchesVerified =
+            user.emailVerified &&
+            Boolean(existingById.ownerEmail) &&
+            existingById.ownerEmail!.toLowerCase() === userEmailLower;
+          if (existingById.ownerId !== user.id && !isAdminUser && !emailMatchesVerified) continue;
+
+          // Re-bind card back to this verified owner ID when matched by email after an update
+          if (emailMatchesVerified && existingById.ownerId !== user.id) {
+            existingById.ownerId = user.id;
+            existingById.ownerEmail = user.email;
+          }
+
           const incomingMs = Date.parse(raw.updatedAt || '') || 0;
           const existingMs = Date.parse(existingById.updatedAt || '') || 0;
-          if (incomingMs >= existingMs) {
-            const status = ['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
+          const sanitizedIncoming: DigitalCard = {
+            ...existingById,
+            ...raw,
+            slug: cleanSlug,
+            title: (raw.title || existingById.title).slice(0, 160),
+            status: ['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
               ? raw.status
-              : existingById.status;
-            Object.assign(existingById, {
-              ...existingById,
-              slug: cleanSlug,
-              title: (raw.title || existingById.title).slice(0, 160),
-              status,
-              isPublic: status === 'published',
-              templateId: raw.templateId || existingById.templateId,
-              language: raw.language || existingById.language,
-              profile: raw.profile
-                ? {
-                    ...existingById.profile,
-                    ...raw.profile,
-                    profileImage: raw.profile.profileImage || existingById.profile.profileImage,
-                    coverImage: raw.profile.coverImage || existingById.profile.coverImage,
-                  }
-                : existingById.profile,
-              business: raw.business
-                ? {
-                    ...existingById.business,
-                    ...raw.business,
-                    businessLogo: raw.business.businessLogo || existingById.business.businessLogo,
-                  }
-                : existingById.business,
-              contact: raw.contact || existingById.contact,
-              socialLinks: Array.isArray(raw.socialLinks) ? raw.socialLinks.slice(0, 30) : existingById.socialLinks,
-              sections: Array.isArray(raw.sections) ? raw.sections.slice(0, 30) : existingById.sections,
-              theme: raw.theme || existingById.theme,
-              version: Math.max(existingById.version, Number(raw.version) || 1),
-              updatedAt: raw.updatedAt || new Date().toISOString(),
-            });
+              : existingById.status,
+            isPublic:
+              (['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
+                ? raw.status
+                : existingById.status) === 'published',
+            templateId: raw.templateId || existingById.templateId,
+            language: raw.language || existingById.language,
+            profile: raw.profile
+              ? {
+                  ...raw.profile,
+                  profileImage: normalizeOptionalSafeImage(raw.profile.profileImage),
+                  coverImage: normalizeOptionalSafeImage(raw.profile.coverImage),
+                }
+              : existingById.profile,
+            business: raw.business
+              ? {
+                  ...raw.business,
+                  businessLogo: normalizeOptionalSafeImage(raw.business.businessLogo),
+                }
+              : existingById.business,
+            contact: raw.contact || existingById.contact,
+            socialLinks: Array.isArray(raw.socialLinks) ? raw.socialLinks.slice(0, 30) : existingById.socialLinks,
+            sections: Array.isArray(raw.sections) ? raw.sections.slice(0, 30) : existingById.sections,
+            services: Array.isArray(raw.services) ? sanitizeCardServices(raw.services) : undefined,
+            gallery: Array.isArray(raw.gallery) ? sanitizeCardGallery(raw.gallery) : undefined,
+            agentConfig: raw.agentConfig !== undefined ? sanitizeAgentConfig(raw.agentConfig) : existingById.agentConfig,
+            cardType: raw.cardType !== undefined ? sanitizeCardType(raw.cardType) : existingById.cardType,
+            linkedCardId:
+              typeof raw.linkedCardId === 'string' && raw.linkedCardId.trim()
+                ? raw.linkedCardId.trim().slice(0, 128)
+                : existingById.linkedCardId,
+            department:
+              typeof raw.department === 'string' ? raw.department.trim().slice(0, 60) : existingById.department,
+            nfcLanding: raw.nfcLanding !== undefined ? sanitizeNfcLanding(raw.nfcLanding) : existingById.nfcLanding,
+            personalInfo:
+              raw.personalInfo !== undefined
+                ? sanitizePersonalInfo(raw.personalInfo, existingById.personalInfo)
+                : existingById.personalInfo,
+            theme: raw.theme || existingById.theme,
+            version: Math.max(existingById.version, Number(raw.version) || 1),
+            updatedAt: raw.updatedAt || existingById.updatedAt,
+          };
+
+          if (incomingMs >= existingMs) {
+            Object.assign(existingById, mergeCardSafely(existingById, sanitizedIncoming));
+            synced += 1;
+          } else {
+            // Backfill any missing images/personal fields from incoming without reverting newer server state
+            const backfilled = mergeCardSafely(sanitizedIncoming, existingById);
+            Object.assign(existingById, backfilled);
             synced += 1;
           }
           continue;
@@ -1332,26 +1943,58 @@ export function createApiV1Router(): Router {
         const status = ['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
           ? raw.status
           : 'draft';
+
+        // Match real registered account by email when admin restores another user's card
+        const matchedUser =
+          isAdminUser && rawEmailLower
+            ? draft.users.find((u) => u.email.toLowerCase() === rawEmailLower)
+            : undefined;
+        const resolvedOwnerId = isAdminUser
+          ? matchedUser?.id || (raw.ownerId ? String(raw.ownerId).slice(0, 128) : user.id)
+          : user.id;
+
         const restoredCard: DigitalCard = {
           id: cleanId,
-          ownerId: isAdminUser && raw.ownerId ? String(raw.ownerId).slice(0, 128) : user.id,
-          ownerEmail: raw.ownerEmail ? String(raw.ownerEmail).slice(0, 120) : user.email,
+          ownerId: resolvedOwnerId,
+          ownerEmail: rawEmail || user.email,
           slug: finalSlug,
           title: (raw.title || raw.profile?.fullName || 'Digital Card').slice(0, 160),
           status,
           isPublic: status === 'published',
           templateId: raw.templateId || 'orange-tech',
           language: raw.language || 'en',
-          profile: raw.profile || { fullName: 'Card Owner', jobTitle: '', bio: '' },
-          business: raw.business || { businessName: '', category: 'individual', address: '' },
-          contact: raw.contact || { phone: '', whatsapp: '', email: user.email },
+          profile: raw.profile
+            ? {
+                ...raw.profile,
+                profileImage: normalizeOptionalSafeImage(raw.profile.profileImage),
+                coverImage: normalizeOptionalSafeImage(raw.profile.coverImage),
+              }
+            : { fullName: 'Card Owner', jobTitle: '', bio: '' },
+          business: raw.business
+            ? {
+                ...raw.business,
+                businessLogo: normalizeOptionalSafeImage(raw.business.businessLogo),
+              }
+            : { businessName: '', category: 'individual', address: '' },
+          contact: raw.contact || { phone: '', whatsapp: '', email: rawEmail || user.email },
           socialLinks: Array.isArray(raw.socialLinks) ? raw.socialLinks.slice(0, 30) : [],
           sections: Array.isArray(raw.sections) ? raw.sections.slice(0, 30) : [],
+          services: sanitizeCardServices(raw.services),
+          gallery: sanitizeCardGallery(raw.gallery),
+          agentConfig: sanitizeAgentConfig(raw.agentConfig),
+          cardType: sanitizeCardType(raw.cardType),
+          linkedCardId:
+            typeof raw.linkedCardId === 'string' && raw.linkedCardId.trim()
+              ? raw.linkedCardId.trim().slice(0, 128)
+              : undefined,
+          department: typeof raw.department === 'string' ? raw.department.trim().slice(0, 60) : undefined,
+          personalInfo: sanitizePersonalInfo(raw.personalInfo),
+          nfcLanding: sanitizeNfcLanding(raw.nfcLanding),
           theme: raw.theme || {
-            backgroundColor: '#0C0C0D',
-            surfaceColor: '#151518',
+            backgroundColor: '#090B12',
+            surfaceColor: '#111524',
             textColor: '#FFFFFF',
-            accentColor: '#FF4D00',
+            accentColor: '#4F46E5',
             borderRadius: 'lg',
             buttonStyle: 'solid',
             fontScale: 'standard',
@@ -1367,8 +2010,569 @@ export function createApiV1Router(): Router {
       }
     });
 
-    const visibleCards = store.read().cards.filter((c) => isAdminUser || c.ownerId === user.id);
+    const visibleCards = store.read().cards.filter(
+      (c) =>
+        isAdminUser ||
+        c.ownerId === user.id ||
+        (user.emailVerified && c.ownerEmail && c.ownerEmail.toLowerCase() === userEmailLower),
+    );
     res.json({ synced, cards: visibleCards });
+  });
+
+  // Unified full-backup hydration endpoint (cards, messages, orders, support tickets, upgrade requests)
+  router.post('/sync/restore', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const userEmailLower = user.email.toLowerCase();
+    const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
+
+    const incomingCards = Array.isArray(req.body?.cards) ? (req.body.cards as DigitalCard[]).slice(0, 150) : [];
+    const incomingMessages = Array.isArray(req.body?.cardMessages)
+      ? (req.body.cardMessages as CardMessage[]).slice(0, 300)
+      : [];
+    const incomingOrders = Array.isArray(req.body?.orders) ? (req.body.orders as OrderRecord[]).slice(0, 200) : [];
+    const incomingTickets = Array.isArray(req.body?.supportTickets)
+      ? (req.body.supportTickets as SupportTicket[]).slice(0, 200)
+      : [];
+    const incomingUpgrades =
+      isAdminUser && Array.isArray(req.body?.upgradeRequests)
+        ? (req.body.upgradeRequests as UpgradeRequest[]).slice(0, 200)
+        : [];
+    const incomingUsers =
+      isAdminUser && Array.isArray(req.body?.users)
+        ? (req.body.users as Array<Partial<UserAccount> & { uid?: string }>).slice(0, 500)
+        : [];
+    const incomingGrants =
+      isAdminUser && Array.isArray(req.body?.subscriptionGrants)
+        ? (req.body.subscriptionGrants as Array<{
+            id: string;
+            customerEmail: string;
+            planId: PlanId;
+            billingCycle: 'monthly' | 'yearly';
+            status: 'active' | 'expired' | 'cancelled';
+            paymentMethod?: 'whatsapp' | 'manual_upi';
+            paymentRef?: string;
+            amountInr?: number;
+            startedAt?: string;
+            expiresAt?: string;
+            activatedBy?: string;
+            updatedAt?: string;
+          }>).slice(0, 300)
+        : [];
+
+    const counts = { cards: 0, messages: 0, orders: 0, tickets: 0, upgrades: 0, users: 0, payments: 0 };
+
+    store.mutate((draft) => {
+      // 1. Cards (with verified email re-binding so cards stay on the exact owner account)
+      for (const raw of incomingCards) {
+        if (!raw || typeof raw.id !== 'string' || typeof raw.slug !== 'string') continue;
+        const cleanId = raw.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        const cleanSlug = normalizeSlug(raw.slug);
+        if (!cleanId || cleanSlug.length < 3) continue;
+
+        const rawEmail = raw.ownerEmail ? String(raw.ownerEmail).trim().slice(0, 120) : '';
+        const rawEmailLower = rawEmail.toLowerCase();
+        const existing = draft.cards.find((c) => c.id === cleanId);
+
+        if (existing) {
+          const emailMatchesVerified =
+            user.emailVerified &&
+            Boolean(existing.ownerEmail) &&
+            existing.ownerEmail!.toLowerCase() === userEmailLower;
+          if (existing.ownerId !== user.id && !isAdminUser && !emailMatchesVerified) continue;
+          if (emailMatchesVerified && existing.ownerId !== user.id) {
+            existing.ownerId = user.id;
+            existing.ownerEmail = user.email;
+          }
+          const incomingMs = Date.parse(raw.updatedAt || '') || 0;
+          const existingMs = Date.parse(existing.updatedAt || '') || 0;
+          const sanitizedIncoming: DigitalCard = {
+            ...existing,
+            ...raw,
+            slug: cleanSlug,
+            title: (raw.title || existing.title).slice(0, 160),
+            status: ['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
+              ? raw.status
+              : existing.status,
+            isPublic:
+              (['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
+                ? raw.status
+                : existing.status) === 'published',
+            templateId: raw.templateId || existing.templateId,
+            language: raw.language || existing.language,
+            profile: raw.profile
+              ? {
+                  ...raw.profile,
+                  profileImage: normalizeOptionalSafeImage(raw.profile.profileImage),
+                  coverImage: normalizeOptionalSafeImage(raw.profile.coverImage),
+                }
+              : existing.profile,
+            business: raw.business
+              ? {
+                  ...raw.business,
+                  businessLogo: normalizeOptionalSafeImage(raw.business.businessLogo),
+                }
+              : existing.business,
+            contact: raw.contact || existing.contact,
+            socialLinks: Array.isArray(raw.socialLinks) ? raw.socialLinks.slice(0, 30) : existing.socialLinks,
+            sections: Array.isArray(raw.sections) ? raw.sections.slice(0, 30) : existing.sections,
+            services: Array.isArray(raw.services) ? sanitizeCardServices(raw.services) : undefined,
+            gallery: Array.isArray(raw.gallery) ? sanitizeCardGallery(raw.gallery) : undefined,
+            agentConfig: raw.agentConfig !== undefined ? sanitizeAgentConfig(raw.agentConfig) : existing.agentConfig,
+            cardType: raw.cardType !== undefined ? sanitizeCardType(raw.cardType) : existing.cardType,
+            linkedCardId:
+              typeof raw.linkedCardId === 'string' && raw.linkedCardId.trim()
+                ? raw.linkedCardId.trim().slice(0, 128)
+                : existing.linkedCardId,
+            department:
+              typeof raw.department === 'string' ? raw.department.trim().slice(0, 60) : existing.department,
+            nfcLanding: raw.nfcLanding !== undefined ? sanitizeNfcLanding(raw.nfcLanding) : existing.nfcLanding,
+            personalInfo:
+              raw.personalInfo !== undefined
+                ? sanitizePersonalInfo(raw.personalInfo, existing.personalInfo)
+                : existing.personalInfo,
+            theme: raw.theme || existing.theme,
+            version: Math.max(existing.version, Number(raw.version) || 1),
+            updatedAt: raw.updatedAt || existing.updatedAt,
+          };
+
+          if (incomingMs > existingMs) {
+            Object.assign(existing, mergeCardSafely(existing, sanitizedIncoming));
+            counts.cards += 1;
+          } else {
+            // Backfill missing images/personal fields even when server copy is newer
+            Object.assign(existing, mergeCardSafely(sanitizedIncoming, existing));
+          }
+          continue;
+        }
+
+        const matchedUser =
+          isAdminUser && rawEmailLower
+            ? draft.users.find((u) => u.email.toLowerCase() === rawEmailLower)
+            : undefined;
+        const resolvedOwnerId = isAdminUser
+          ? matchedUser?.id || (raw.ownerId ? String(raw.ownerId).slice(0, 128) : user.id)
+          : user.id;
+        const slugConflict = draft.cards.find((c) => c.slug === cleanSlug);
+        const finalSlug =
+          slugConflict && slugConflict.ownerId !== resolvedOwnerId && !isAdminUser
+            ? `${cleanSlug.slice(0, 50)}-${cleanId.slice(-4).toLowerCase()}`
+            : cleanSlug;
+        const status = ['draft', 'published', 'unpublished', 'expired', 'archived'].includes(raw.status)
+          ? raw.status
+          : 'draft';
+
+        draft.cards.push({
+          id: cleanId,
+          ownerId: resolvedOwnerId,
+          ownerEmail: rawEmail || user.email,
+          slug: finalSlug,
+          title: (raw.title || raw.profile?.fullName || 'Digital Card').slice(0, 160),
+          status,
+          isPublic: status === 'published',
+          templateId: raw.templateId || 'orange-tech',
+          language: raw.language || 'en',
+          profile: raw.profile
+            ? {
+                ...raw.profile,
+                profileImage: normalizeOptionalSafeImage(raw.profile.profileImage),
+                coverImage: normalizeOptionalSafeImage(raw.profile.coverImage),
+              }
+            : { fullName: 'Card Owner', jobTitle: '', bio: '' },
+          business: raw.business
+            ? {
+                ...raw.business,
+                businessLogo: normalizeOptionalSafeImage(raw.business.businessLogo),
+              }
+            : { businessName: '', category: 'individual', address: '' },
+          contact: raw.contact || { phone: '', whatsapp: '', email: rawEmail || user.email },
+          socialLinks: Array.isArray(raw.socialLinks) ? raw.socialLinks.slice(0, 30) : [],
+          sections: Array.isArray(raw.sections) ? raw.sections.slice(0, 30) : [],
+          services: sanitizeCardServices(raw.services),
+          gallery: sanitizeCardGallery(raw.gallery),
+          agentConfig: sanitizeAgentConfig(raw.agentConfig),
+          cardType: sanitizeCardType(raw.cardType),
+          linkedCardId:
+            typeof raw.linkedCardId === 'string' && raw.linkedCardId.trim()
+              ? raw.linkedCardId.trim().slice(0, 128)
+              : undefined,
+          department: typeof raw.department === 'string' ? raw.department.trim().slice(0, 60) : undefined,
+          personalInfo: sanitizePersonalInfo(raw.personalInfo),
+          nfcLanding: sanitizeNfcLanding(raw.nfcLanding),
+          theme: raw.theme || {
+            backgroundColor: '#090B12',
+            surfaceColor: '#111524',
+            textColor: '#FFFFFF',
+            accentColor: '#4F46E5',
+            borderRadius: 'lg',
+            buttonStyle: 'solid',
+            fontScale: 'standard',
+          },
+          version: Math.max(1, Number(raw.version) || 1),
+          versions: [],
+          createdAt: raw.createdAt || new Date().toISOString(),
+          updatedAt: raw.updatedAt || new Date().toISOString(),
+          analytics: raw.analytics,
+        });
+        counts.cards += 1;
+      }
+
+      // 2. Card Messages (strictly tied to owned cards or admin)
+      for (const msg of incomingMessages) {
+        if (!msg || typeof msg.id !== 'string' || typeof msg.cardId !== 'string') continue;
+        const cleanMsgId = msg.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        const card = draft.cards.find((c) => c.id === msg.cardId);
+        if (!card) continue;
+        const ownsCard =
+          isAdminUser ||
+          card.ownerId === user.id ||
+          (user.emailVerified && card.ownerEmail && card.ownerEmail.toLowerCase() === userEmailLower);
+        if (!ownsCard) continue;
+
+        const existingMsg = draft.cardMessages.find((m) => m.id === cleanMsgId);
+        if (existingMsg) {
+          if (msg.read && !existingMsg.read) existingMsg.read = true;
+          continue;
+        }
+        draft.cardMessages.push({
+          id: cleanMsgId,
+          cardId: card.id,
+          cardSlug: card.slug,
+          cardTitle: (msg.cardTitle || card.title).slice(0, 160),
+          ownerId: card.ownerId,
+          senderName: String(msg.senderName || '').slice(0, 100),
+          senderPhone: String(msg.senderPhone || '').slice(0, 30),
+          senderEmail: msg.senderEmail ? String(msg.senderEmail).slice(0, 120) : undefined,
+          message: String(msg.message || '').slice(0, 2000),
+          read: Boolean(msg.read),
+          createdAt: msg.createdAt || new Date().toISOString(),
+        });
+        counts.messages += 1;
+      }
+
+      // 3. Orders
+      for (const ord of incomingOrders) {
+        if (!ord || typeof ord.id !== 'string' || typeof ord.productName !== 'string') continue;
+        const cleanId = ord.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        const existing = draft.orders.find((o) => o.id === cleanId);
+        if (existing) {
+          if (!isAdminUser && existing.customerId !== user.id) continue;
+          const incMs = Date.parse(ord.updatedAt || '') || 0;
+          const extMs = Date.parse(existing.updatedAt || '') || 0;
+          if (incMs > extMs) {
+            existing.status = ord.status || existing.status;
+            existing.paymentStatus = ord.paymentStatus || existing.paymentStatus;
+            if (Array.isArray(ord.history) && ord.history.length >= existing.history.length) {
+              existing.history = ord.history.slice(0, 50);
+            }
+            existing.updatedAt = ord.updatedAt || existing.updatedAt;
+            counts.orders += 1;
+          }
+          continue;
+        }
+        const resolvedCustomerId = isAdminUser ? String(ord.customerId || user.id).slice(0, 128) : user.id;
+        draft.orders.push({
+          id: cleanId,
+          customerId: resolvedCustomerId,
+          customerName: String(ord.customerName || user.fullName).slice(0, 120),
+          productId: String(ord.productId || 'custom').slice(0, 128),
+          productName: String(ord.productName).slice(0, 160),
+          quantity: Math.max(1, Math.min(1000, Number(ord.quantity) || 1)),
+          unitPriceMinor: Math.max(0, Number(ord.unitPriceMinor) || 0),
+          totalPriceMinor: Math.max(0, Number(ord.totalPriceMinor) || 0),
+          currency: 'INR',
+          status: ord.status || 'pending',
+          paymentStatus: ord.paymentStatus || 'unpaid',
+          shippingAddress: String(ord.shippingAddress || '').slice(0, 500),
+          notes: ord.notes ? String(ord.notes).slice(0, 500) : undefined,
+          history: Array.isArray(ord.history) ? ord.history.slice(0, 50) : [],
+          createdAt: ord.createdAt || new Date().toISOString(),
+          updatedAt: ord.updatedAt || new Date().toISOString(),
+        });
+        counts.orders += 1;
+      }
+
+      // 4. Support Tickets
+      for (const tkt of incomingTickets) {
+        if (!tkt || typeof tkt.id !== 'string' || typeof tkt.subject !== 'string') continue;
+        const cleanId = tkt.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        const existing = draft.supportTickets.find((t) => t.id === cleanId);
+        if (existing) {
+          if (!isAdminUser && existing.customerId !== user.id) continue;
+          const incMs = Date.parse(tkt.updatedAt || '') || 0;
+          const extMs = Date.parse(existing.updatedAt || '') || 0;
+          if (incMs > extMs) {
+            existing.status = tkt.status || existing.status;
+            if (Array.isArray(tkt.replies) && tkt.replies.length >= existing.replies.length) {
+              existing.replies = tkt.replies.slice(0, 100);
+            }
+            existing.updatedAt = tkt.updatedAt || existing.updatedAt;
+            counts.tickets += 1;
+          }
+          continue;
+        }
+        const resolvedCustomerId = isAdminUser ? String(tkt.customerId || user.id).slice(0, 128) : user.id;
+        draft.supportTickets.push({
+          id: cleanId,
+          customerId: resolvedCustomerId,
+          customerName: String(tkt.customerName || user.fullName).slice(0, 120),
+          category: tkt.category || 'general',
+          priority: ['low', 'medium', 'high'].includes(tkt.priority) ? tkt.priority : 'medium',
+          subject: String(tkt.subject).slice(0, 200),
+          description: String(tkt.description || '').slice(0, 3000),
+          status: tkt.status || 'open',
+          replies: Array.isArray(tkt.replies) ? tkt.replies.slice(0, 100) : [],
+          createdAt: tkt.createdAt || new Date().toISOString(),
+          updatedAt: tkt.updatedAt || new Date().toISOString(),
+        });
+        counts.tickets += 1;
+      }
+
+      // 5. Plan Upgrade Requests (admin-only restore)
+      for (const upg of incomingUpgrades) {
+        if (!upg || typeof upg.id !== 'string' || typeof upg.email !== 'string') continue;
+        const cleanId = upg.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        const existing = draft.upgradeRequests.find((u) => u.id === cleanId);
+        if (existing) {
+          const incMs = Date.parse(upg.updatedAt || '') || 0;
+          const extMs = Date.parse(existing.updatedAt || '') || 0;
+          if (incMs > extMs) {
+            existing.status = upg.status || existing.status;
+            if (upg.adminNote !== undefined) existing.adminNote = String(upg.adminNote).slice(0, 500);
+            existing.updatedAt = upg.updatedAt || existing.updatedAt;
+            counts.upgrades += 1;
+          }
+          continue;
+        }
+        const matchedUser = draft.users.find((u) => u.email.toLowerCase() === upg.email.toLowerCase());
+        draft.upgradeRequests.push({
+          id: cleanId,
+          customerId: matchedUser?.id || (upg.customerId ? String(upg.customerId).slice(0, 128) : undefined),
+          name: String(upg.name || '').slice(0, 100),
+          email: String(upg.email).slice(0, 120),
+          phone: String(upg.phone || '').slice(0, 24),
+          planId: ['pro', 'business', 'premium'].includes(upg.planId) ? upg.planId : 'pro',
+          billingCycle: upg.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+          amountInr: Math.max(0, Number(upg.amountInr) || 0),
+          note: upg.note ? String(upg.note).slice(0, 500) : undefined,
+          status: ['pending', 'contacted', 'activated', 'cancelled'].includes(upg.status) ? upg.status : 'pending',
+          adminNote: upg.adminNote ? String(upg.adminNote).slice(0, 500) : undefined,
+          createdAt: upg.createdAt || new Date().toISOString(),
+          updatedAt: upg.updatedAt || new Date().toISOString(),
+        });
+        counts.upgrades += 1;
+      }
+
+      // 6. Registered Customer Profiles (admin-only restore from cloud users)
+      for (const usr of incomingUsers) {
+        if (!usr || typeof usr.email !== 'string') continue;
+        const emailLower = usr.email.trim().toLowerCase();
+        if (!emailLower || !emailLower.includes('@') || emailLower.length > 120) continue;
+        if (emailLower === INITIAL_ADMIN_EMAIL) continue;
+
+        const existing = draft.users.find(
+          (u) =>
+            u.email.toLowerCase() === emailLower ||
+            (typeof usr.uid === 'string' && usr.uid && u.googleUid === usr.uid),
+        );
+        const safeFullName = String(usr.fullName || emailLower.split('@')[0]).trim().slice(0, 100);
+        const safePhone = usr.phone ? String(usr.phone).trim().slice(0, 32) : undefined;
+        const safeBusiness = usr.businessName ? String(usr.businessName).trim().slice(0, 120) : undefined;
+        const safeAvatar =
+          usr.avatarUrl && String(usr.avatarUrl).startsWith('https://')
+            ? String(usr.avatarUrl).slice(0, 512)
+            : undefined;
+        const safeLang: 'en' | 'hi' = usr.preferredLanguage === 'hi' ? 'hi' : 'en';
+        const nowIso = new Date().toISOString();
+
+        if (existing) {
+          let changed = false;
+          if ((!existing.fullName || existing.fullName.trim().length < 2) && safeFullName) {
+            existing.fullName = safeFullName;
+            changed = true;
+          }
+          if (!existing.phone && safePhone) {
+            existing.phone = safePhone;
+            changed = true;
+          }
+          if (!existing.businessName && safeBusiness) {
+            existing.businessName = safeBusiness;
+            changed = true;
+          }
+          if (!existing.avatarUrl && safeAvatar) {
+            existing.avatarUrl = safeAvatar;
+            changed = true;
+          }
+          if (typeof usr.uid === 'string' && usr.uid && !existing.googleUid) {
+            existing.googleUid = usr.uid.slice(0, 128);
+            existing.authProvider = existing.passwordHash ? 'both' : 'google';
+            existing.emailVerified = true;
+            changed = true;
+          }
+          if (usr.lastLoginAt && (!existing.lastLoginAt || (Date.parse(usr.lastLoginAt) || 0) > (Date.parse(existing.lastLoginAt) || 0))) {
+            existing.lastLoginAt = usr.lastLoginAt;
+            changed = true;
+          }
+          if (changed) counts.users += 1;
+          continue;
+        }
+
+        const newId =
+          typeof usr.id === 'string' && usr.id.startsWith('usr_')
+            ? usr.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
+            : `usr_${crypto.randomUUID().slice(0, 10)}`;
+        draft.users.push({
+          id: newId,
+          role: 'customer',
+          permissions: [],
+          fullName: safeFullName,
+          email: usr.email.trim().slice(0, 120),
+          phone: safePhone || '',
+          businessName: safeBusiness,
+          preferredLanguage: safeLang,
+          avatarUrl: safeAvatar,
+          googleUid: typeof usr.uid === 'string' && usr.uid ? usr.uid.slice(0, 128) : undefined,
+          authProvider: usr.uid ? 'google' : 'password',
+          emailVerified: Boolean(usr.uid || usr.emailVerified),
+          passwordHash: '',
+          mfaEnabled: false,
+          status: 'active',
+          createdAt: usr.createdAt || nowIso,
+          lastLoginAt: usr.lastLoginAt || usr.createdAt || nowIso,
+        });
+        counts.users += 1;
+      }
+
+      // 7. Verified Cloud Subscription Grants & Revenue Ledger Auto-Sync (admin-only)
+      for (const grant of incomingGrants) {
+        if (!grant || typeof grant.id !== 'string' || typeof grant.customerEmail !== 'string') continue;
+        const emailLower = grant.customerEmail.trim().toLowerCase();
+        if (!emailLower || !emailLower.includes('@')) continue;
+        const planId: PlanId = ['free', 'pro', 'business', 'premium'].includes(grant.planId)
+          ? grant.planId
+          : 'pro';
+        const billingCycle: 'monthly' | 'yearly' = grant.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+        const nowIso = new Date().toISOString();
+        const startedAt = grant.startedAt || nowIso;
+        const expiresAt = grant.expiresAt || nowIso;
+        const paymentRef = (grant.paymentRef || `CLOUD-${grant.id}`).trim().slice(0, 80);
+        const amountInr =
+          typeof grant.amountInr === 'number' && grant.amountInr >= 0
+            ? grant.amountInr
+            : calculatePlanPrice(planId, billingCycle);
+        const amountMinor = Math.max(0, Math.round(amountInr * 100));
+
+        const matchedUser = draft.users.find((u) => u.email.toLowerCase() === emailLower);
+        if (matchedUser && grant.status === 'active') {
+          const existingSub = draft.subscriptions.find((s) => s.id === grant.id);
+          if (!existingSub) {
+            draft.subscriptions.unshift({
+              id: grant.id,
+              customerId: matchedUser.id,
+              planId,
+              billingCycle,
+              status: 'active',
+              startedAt,
+              expiresAt,
+              updatedAt: grant.updatedAt || nowIso,
+            });
+          } else if ((Date.parse(grant.updatedAt || '') || 0) > (Date.parse(existingSub.updatedAt || '') || 0)) {
+            existingSub.planId = planId;
+            existingSub.billingCycle = billingCycle;
+            existingSub.status = 'active';
+            existingSub.expiresAt = expiresAt;
+            existingSub.updatedAt = grant.updatedAt || nowIso;
+          }
+        }
+
+        if (planId !== 'free' && amountMinor > 0 && grant.status !== 'cancelled') {
+          const existingPay = draft.payments.find(
+            (p) =>
+              p.targetType === 'subscription' &&
+              (p.targetId === grant.id ||
+                (Boolean(grant.paymentRef) && p.upiReference.toLowerCase() === paymentRef.toLowerCase())),
+          );
+          if (!existingPay) {
+            draft.payments.unshift({
+              id: `pay_cld_${grant.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24)}`,
+              customerId: matchedUser?.id || `cloud_${emailLower}`,
+              customerName: matchedUser?.fullName || emailLower,
+              targetType: 'subscription',
+              targetId: grant.id,
+              planId,
+              billingCycle,
+              amountMinor,
+              currency: 'INR',
+              method: grant.paymentMethod === 'manual_upi' ? 'manual_upi' : 'whatsapp',
+              upiReference: paymentRef,
+              proofNote: 'Auto-synced from Cloud Firestore subscription grant',
+              status: 'verified',
+              reviewerId: user.id,
+              reviewerNote: 'Auto-synced confirmed cloud subscription payment',
+              history: [
+                {
+                  status: 'verified',
+                  at: startedAt,
+                  actor: grant.activatedBy || INITIAL_ADMIN_EMAIL,
+                  note: `Synced from cloud (${paymentRef})`,
+                },
+              ],
+              createdAt: startedAt,
+              updatedAt: grant.updatedAt || nowIso,
+            });
+            counts.payments += 1;
+          }
+        }
+      }
+
+      // Also ensure any activated upgrade request restored from cloud appears in payments ledger
+      for (const upg of incomingUpgrades) {
+        if (!upg || upg.status !== 'activated') continue;
+        const amountMinor = Math.max(0, Math.round((Number(upg.amountInr) || 0) * 100));
+        if (amountMinor <= 0) continue;
+        const hasPay = draft.payments.some(
+          (p) =>
+            p.targetType === 'subscription' &&
+            (p.targetId === upg.id ||
+              (Boolean(upg.paymentRef) && p.upiReference.toLowerCase() === String(upg.paymentRef).toLowerCase())),
+        );
+        if (!hasPay) {
+          const matchedUser = draft.users.find((u) => u.email.toLowerCase() === upg.email.toLowerCase());
+          const nowIso = new Date().toISOString();
+          draft.payments.unshift({
+            id: `pay_upg_${upg.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24)}`,
+            customerId: matchedUser?.id || upg.customerId || upg.email,
+            customerName: matchedUser?.fullName || upg.name || upg.email,
+            targetType: 'subscription',
+            targetId: upg.id,
+            planId: ['pro', 'business', 'premium'].includes(upg.planId) ? upg.planId : 'pro',
+            billingCycle: upg.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+            amountMinor,
+            currency: 'INR',
+            method: 'whatsapp',
+            upiReference: (upg.paymentRef || `UPG-${upg.id}`).slice(0, 80),
+            proofNote: 'Auto-synced from confirmed Cloud upgrade request',
+            status: 'verified',
+            reviewerId: user.id,
+            reviewerNote: upg.adminNote || 'Auto-synced activated upgrade',
+            history: [
+              {
+                status: 'verified',
+                at: upg.updatedAt || nowIso,
+                actor: INITIAL_ADMIN_EMAIL,
+                note: 'Restored from cloud upgrade request',
+              },
+            ],
+            createdAt: upg.createdAt || nowIso,
+            updatedAt: upg.updatedAt || nowIso,
+          });
+          counts.payments += 1;
+        }
+      }
+      // Auto-generate any missing official invoices after restoring cloud subscriptions/payments
+      backfillMissingInvoices(draft);
+    });
+
+    res.json({ ok: true, restored: counts });
   });
 
   // Customer Orders (Physical cards are one-time purchases)
@@ -1452,8 +2656,199 @@ export function createApiV1Router(): Router {
 
   // Customer Subscription & Manual UPI Payment Submission
   router.get('/subscriptions/me', requireAuth, (req: AuthenticatedRequest, res) => {
-    const subs = store.read().subscriptions.filter((s) => s.customerId === req.currentUser!.id);
+    const user = req.currentUser!;
+    const lowerEmail = user.email.toLowerCase();
+    const subs = store
+      .read()
+      .subscriptions.filter(
+        (s) =>
+          s.customerId === user.id ||
+          (user.emailVerified && s.customerEmail && s.customerEmail.toLowerCase() === lowerEmail),
+      )
+      .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
     res.json({ subscriptions: subs, current: subs[0] || null });
+  });
+
+  // Restore verified Cloud Firestore subscription grant into server store (e.g. after app updates)
+  router.post('/subscriptions/sync', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const lowerEmail = user.email.toLowerCase();
+    const grant = req.body?.grant;
+    if (!grant || typeof grant !== 'object') {
+      res.status(400).json({ error: 'Missing subscription grant.' });
+      return;
+    }
+    const grantEmail = String(grant.customerEmail || '').trim().toLowerCase();
+    const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
+    if (!isAdminUser && (!user.emailVerified || grantEmail !== lowerEmail)) {
+      res.status(403).json({ error: 'Cannot sync a subscription belonging to another email.' });
+      return;
+    }
+    const validPlan = (['free', 'pro', 'business', 'premium'].includes(grant.planId) ? grant.planId : 'pro') as
+      | 'free'
+      | 'pro'
+      | 'business'
+      | 'premium';
+    const validCycle: 'monthly' | 'yearly' = grant.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const now = new Date().toISOString();
+    const expiresAt = typeof grant.expiresAt === 'string' && grant.expiresAt ? grant.expiresAt : new Date(Date.now() + 30 * 86400_000).toISOString();
+
+    const syncedSub = store.mutate((draft) => {
+      const existing = draft.subscriptions.find(
+        (s) => s.customerId === user.id || (s.customerEmail && s.customerEmail.toLowerCase() === grantEmail),
+      );
+      if (existing) {
+        const grantTime = Date.parse(String(grant.updatedAt || '')) || Date.now();
+        const existingTime = Date.parse(existing.updatedAt || '') || 0;
+        if (grantTime >= existingTime || (existing.planId === 'free' && validPlan !== 'free')) {
+          existing.customerId = user.id;
+          existing.customerEmail = user.email;
+          existing.planId = validPlan;
+          existing.billingCycle = validCycle;
+          existing.status = grant.status === 'active' ? 'active' : 'expired';
+          existing.paymentMethod = grant.paymentMethod === 'whatsapp' ? 'whatsapp' : 'manual_upi';
+          existing.paymentRef = grant.paymentRef ? String(grant.paymentRef).slice(0, 80) : existing.paymentRef;
+          existing.startedAt = typeof grant.startedAt === 'string' ? grant.startedAt : existing.startedAt;
+          existing.expiresAt = expiresAt;
+          existing.updatedAt = typeof grant.updatedAt === 'string' ? grant.updatedAt : now;
+        }
+        return existing;
+      }
+      const created = {
+        id: String(grant.id || `sub_${crypto.randomUUID().slice(0, 8)}`).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128),
+        customerId: user.id,
+        customerEmail: user.email,
+        planId: validPlan,
+        billingCycle: validCycle,
+        status: (grant.status === 'active' ? 'active' : 'expired') as 'active' | 'expired',
+        paymentMethod: (grant.paymentMethod === 'whatsapp' ? 'whatsapp' : 'manual_upi') as 'whatsapp' | 'manual_upi',
+        paymentRef: grant.paymentRef ? String(grant.paymentRef).slice(0, 80) : undefined,
+        startedAt: typeof grant.startedAt === 'string' ? grant.startedAt : now,
+        expiresAt,
+        updatedAt: typeof grant.updatedAt === 'string' ? grant.updatedAt : now,
+      };
+      draft.subscriptions.unshift(created);
+      return created;
+    });
+    res.json({ subscription: syncedSub });
+  });
+
+  // Activate a one-time 2-day free trial for Pro, Business, or Premium
+  router.post('/subscriptions/trial', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const planId = String(req.body?.planId || '').toLowerCase() as PlanId;
+    if (!['pro', 'business', 'premium'].includes(planId)) {
+      res.status(400).json({ error: 'Select Pro, Business, or Premium to start a 2-day free trial.' });
+      return;
+    }
+
+    const dbRead = store.read();
+    const freshUser = dbRead.users.find((u) => u.id === user.id);
+    if (!freshUser) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+
+    const currentSubs = dbRead.subscriptions
+      .filter(
+        (s) =>
+          s.customerId === user.id ||
+          (user.emailVerified && s.customerEmail && s.customerEmail.toLowerCase() === user.email.toLowerCase()),
+      )
+      .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+    const effectiveActivePlan = resolveEffectivePlan(currentSubs[0]);
+    const usedTrials = freshUser.usedTrials || [];
+
+    if (!isTrialPlanEligible(planId, usedTrials, effectiveActivePlan)) {
+      res.status(409).json({
+        error: usedTrials.includes(planId)
+          ? `You have already used your 2-day free trial for ${planId.toUpperCase()}. Contact WhatsApp to activate the full plan.`
+          : `Your current plan (${effectiveActivePlan.toUpperCase()}) is already equal or higher than ${planId.toUpperCase()}.`,
+      });
+      return;
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expiresAt = new Date(now.getTime() + getTrialDurationMs(planId)).toISOString();
+
+    const result = store.mutate((draft) => {
+      const targetUser = draft.users.find((u) => u.id === user.id);
+      if (targetUser) {
+        targetUser.usedTrials = Array.from(new Set([...(targetUser.usedTrials || []), planId]));
+      }
+
+      const existingSub = draft.subscriptions.find(
+        (s) =>
+          s.customerId === user.id ||
+          (user.emailVerified && s.customerEmail && s.customerEmail.toLowerCase() === user.email.toLowerCase()),
+      );
+
+      let subscription;
+      if (existingSub) {
+        existingSub.customerId = user.id;
+        existingSub.customerEmail = user.email;
+        existingSub.planId = planId;
+        existingSub.billingCycle = 'monthly';
+        existingSub.status = 'active';
+        existingSub.isTrial = true;
+        existingSub.paymentMethod = 'trial';
+        existingSub.paymentRef = `TRIAL_2D_${planId.toUpperCase()}`;
+        existingSub.startedAt = nowIso;
+        existingSub.expiresAt = expiresAt;
+        existingSub.updatedAt = nowIso;
+        subscription = existingSub;
+      } else {
+        subscription = {
+          id: `sub_${crypto.randomUUID().slice(0, 8)}`,
+          customerId: user.id,
+          customerEmail: user.email,
+          planId,
+          billingCycle: 'monthly' as const,
+          status: 'active' as const,
+          isTrial: true,
+          paymentMethod: 'trial' as const,
+          paymentRef: `TRIAL_2D_${planId.toUpperCase()}`,
+          startedAt: nowIso,
+          expiresAt,
+          updatedAt: nowIso,
+        };
+        draft.subscriptions.unshift(subscription);
+      }
+
+      draft.notifications.unshift({
+        id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+        userId: user.id,
+        category: 'subscription',
+        title: `2-Day ${planId.toUpperCase()} Trial Activated`,
+        message: `Your 2-day free trial of ${planId.toUpperCase()} is live until ${new Date(expiresAt).toLocaleString()}. Explore unlocked templates and the upgraded AI Agent!`,
+        read: false,
+        link: '/dashboard/subscription',
+        createdAt: nowIso,
+      });
+
+      return { subscription, user: targetUser ? sanitizeUser(targetUser) : sanitizeUser(user) };
+    });
+
+    recordAudit(user.id, user.role, 'subscription.trial_started', 'subscription', result.subscription.id, 'success', {
+      planId,
+      expiresAt,
+    });
+    res.status(201).json(result);
+  });
+
+  // Customer's own upgrade requests & live status
+  router.get('/upgrades/me', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    const lowerEmail = user.email.toLowerCase();
+    const list = (store.read().upgradeRequests || [])
+      .filter(
+        (u) =>
+          (u.customerId && u.customerId === user.id) ||
+          (user.emailVerified && u.email.toLowerCase() === lowerEmail),
+      )
+      .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+    res.json({ upgrades: list });
   });
 
   router.get('/payments', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -1658,9 +3053,47 @@ export function createApiV1Router(): Router {
     const refundedPayments = db.payments.filter((p) => p.status === 'refunded');
     const pendingPayments = db.payments.filter((p) => p.status === 'pending' || p.status === 'under_review');
 
-    const verifiedRevenueMinor = verifiedPayments.reduce((sum, p) => sum + p.amountMinor, 0);
+    const verifiedSubPaymentsMinor = verifiedPayments
+      .filter((p) => p.targetType === 'subscription')
+      .reduce((sum, p) => sum + p.amountMinor, 0);
+    const verifiedOrderPaymentsMinor = verifiedPayments
+      .filter((p) => p.targetType === 'order')
+      .reduce((sum, p) => sum + p.amountMinor, 0);
+
+    // Automatically include any activated upgrades or paid orders not already linked in db.payments (zero double-counting)
+    const unlinkedActivatedUpgradesMinor = db.upgradeRequests
+      .filter(
+        (u) =>
+          u.status === 'activated' &&
+          !verifiedPayments.some(
+            (p) =>
+              p.targetType === 'subscription' &&
+              (p.targetId === u.id ||
+                (Boolean(u.paymentRef) && p.upiReference.toLowerCase() === String(u.paymentRef).toLowerCase())),
+          ),
+      )
+      .reduce((sum, u) => sum + Math.max(0, Math.round((Number(u.amountInr) || 0) * 100)), 0);
+
+    const unlinkedPaidOrdersMinor = db.orders
+      .filter(
+        (o) =>
+          o.paymentStatus === 'verified' &&
+          !verifiedPayments.some((p) => p.targetType === 'order' && p.targetId === o.id),
+      )
+      .reduce((sum, o) => sum + Math.max(0, o.totalPriceMinor || 0), 0);
+
+    const subscriptionRevenueMinor = verifiedSubPaymentsMinor + unlinkedActivatedUpgradesMinor;
+    const orderRevenueMinor = verifiedOrderPaymentsMinor + unlinkedPaidOrdersMinor;
+    const verifiedRevenueMinor = subscriptionRevenueMinor + orderRevenueMinor;
     const refundedMinor = refundedPayments.reduce((sum, p) => sum + p.amountMinor, 0);
-    const pendingValueMinor = pendingPayments.reduce((sum, p) => sum + p.amountMinor, 0);
+    const pendingPaymentValueMinor = pendingPayments.reduce((sum, p) => sum + p.amountMinor, 0);
+    const pendingUpgrades = db.upgradeRequests.filter(
+      (u) => u.status === 'pending' || u.status === 'contacted',
+    );
+    const pendingUpgradeValueMinor = pendingUpgrades.reduce(
+      (sum, u) => sum + Math.max(0, Math.round((Number(u.amountInr) || 0) * 100)),
+      0,
+    );
 
     res.json({
       customers: {
@@ -1684,18 +3117,54 @@ export function createApiV1Router(): Router {
         expired: db.subscriptions.filter((s) => s.status === 'expired').length,
       },
       financials: {
+        subscriptionRevenueMinor,
+        orderRevenueMinor,
         verifiedRevenueMinor,
         refundedMinor,
         netRecordedRevenueMinor: Math.max(0, verifiedRevenueMinor - refundedMinor),
-        pendingPaymentValueMinor: pendingValueMinor,
+        pendingPaymentValueMinor,
+        pendingUpgradeValueMinor,
         pendingReviewCount: pendingPayments.length,
+        pendingUpgradesCount: pendingUpgrades.length,
+        lastSyncedAt: new Date().toISOString(),
       },
       recentAuditLogs: db.auditLogs.slice(0, 12),
     });
   });
 
   router.get('/admin/customers', requireAuth, requireAdmin('customers.read'), (_req, res) => {
-    const customers = store.read().users.filter((u) => u.role === 'customer').map(sanitizeUser);
+    const db = store.read();
+    const customers = db.users
+      .filter((u) => u.role === 'customer')
+      .map((u) => {
+        const lowerEmail = u.email.toLowerCase();
+        const userCards = db.cards.filter(
+          (c) => c.ownerId === u.id || (c.ownerEmail && c.ownerEmail.toLowerCase() === lowerEmail),
+        );
+        const userOrders = db.orders.filter((o) => o.customerId === u.id);
+        const userUpgrades = db.upgradeRequests.filter(
+          (up) => up.customerId === u.id || up.email.toLowerCase() === lowerEmail,
+        );
+        const userSubs = db.subscriptions
+          .filter((s) => s.customerId === u.id)
+          .sort((a, b) => (Date.parse(b.expiresAt || b.startedAt) || 0) - (Date.parse(a.expiresAt || a.startedAt) || 0));
+        const activeSub = userSubs.find((s) => s.status === 'active') || userSubs[0];
+        return {
+          ...sanitizeUser(u),
+          cardCount: userCards.length,
+          publishedCardCount: userCards.filter((c) => c.status === 'published').length,
+          orderCount: userOrders.length,
+          upgradeCount: userUpgrades.length,
+          planId: activeSub?.planId || 'free',
+          subscriptionStatus: activeSub?.status || 'none',
+          subscriptionExpiresAt: activeSub?.expiresAt || undefined,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (Date.parse(b.lastLoginAt || b.createdAt) || 0) -
+          (Date.parse(a.lastLoginAt || a.createdAt) || 0),
+      );
     res.json({ customers });
   });
 
@@ -1719,7 +3188,7 @@ export function createApiV1Router(): Router {
     const db = store.read();
     const userEmailById = new Map(db.users.map((u) => [u.id, u.email]));
     const cardsWithOwner = db.cards.map((c) => ({
-      ...c,
+      ...formatOwnerCard(c),
       ownerEmail: c.ownerEmail || userEmailById.get(c.ownerId) || undefined,
     }));
     res.json({ cards: cardsWithOwner });
@@ -1862,6 +3331,9 @@ export function createApiV1Router(): Router {
         createdAt: now,
       });
 
+      // Automatically generate official invoice for verified payment
+      ensureInvoiceForPayment(draft, p, { createdBy: req.currentUser!.email, notifyCustomer: true });
+
       return p;
     });
 
@@ -2002,6 +3474,52 @@ export function createApiV1Router(): Router {
     res.json({ ok: true });
   });
 
+  router.post('/ai/analyze-bio', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const user = req.currentUser!;
+    if (!checkRateLimit(`ai-bio:${user.id}`, 12, 60_000)) {
+      res.status(429).json({ error: 'Too many AI Bio requests. Please wait a minute and try again.' });
+      return;
+    }
+
+    const schema = z.object({
+      cardType: z.enum(['business', 'personal']).default('business'),
+      fullName: z.string().trim().max(120).optional(),
+      jobTitle: z.string().trim().max(120).optional(),
+      businessName: z.string().trim().max(120).optional(),
+      tagline: z.string().trim().max(200).optional(),
+      category: z.string().trim().max(60).optional(),
+      services: z.array(z.string().trim().max(80)).max(15).optional(),
+      location: z.string().trim().max(200).optional(),
+      currentBio: z.string().trim().max(600).optional(),
+      currentBioHi: z.string().trim().max(600).optional(),
+      tone: z.enum(['professional', 'friendly', 'crisp', 'executive']).default('professional'),
+      language: z.enum(['en', 'hi', 'bilingual', 'hinglish']).default('bilingual'),
+      focusNotes: z.string().trim().max(300).optional(),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid bio analysis input.' });
+      return;
+    }
+
+    try {
+      const result = await analyzeAndGenerateBio({
+        ...parsed.data,
+        fullName: parsed.data.fullName || user.fullName || '',
+      });
+      res.json(result);
+    } catch (err) {
+      if (err instanceof BioAiConfigError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'AI Bio Writer encountered an error. Please try again.';
+      const status = msg.includes('429') || msg.toLowerCase().includes('quota') ? 429 : 502;
+      res.status(status).json({ error: msg });
+    }
+  });
+
   router.post('/assistant/customer', requireAuth, async (req: AuthenticatedRequest, res) => {
     const user = req.currentUser!;
     if (!checkRateLimit(`cust-ai:${user.id}`, 40, 60_000)) {
@@ -2046,9 +3564,195 @@ export function createApiV1Router(): Router {
     }
   });
 
-  // Admin Inquiries & Full-Platform AI Copilot
+  // Admin Inquiries, Plan Upgrade Requests & Full-Platform AI Copilot
   router.get('/admin/inquiries', requireAuth, requireAdmin('customers.read'), (_req, res) => {
     res.json({ inquiries: store.read().contactInquiries });
+  });
+
+  router.get('/admin/upgrades', requireAuth, requireAdmin('subscriptions.read'), (_req, res) => {
+    res.json({ upgrades: store.read().upgradeRequests || [] });
+  });
+
+  router.patch('/admin/upgrades/:id/status', requireAuth, requireAdmin('subscriptions.manage'), (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      status: z.enum(['pending', 'contacted', 'activated', 'cancelled']),
+      adminNote: z.string().trim().max(500).optional(),
+      paymentRef: z.string().trim().max(80).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid upgrade status.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    let activatedForUser: string | null = null;
+    let subscriptionGrant: {
+      id: string;
+      customerEmail: string;
+      planId: PlanId;
+      billingCycle: 'monthly' | 'yearly';
+      status: 'active';
+      paymentMethod: 'whatsapp';
+      paymentRef?: string;
+      amountInr: number;
+      startedAt: string;
+      expiresAt: string;
+      updatedAt: string;
+      activatedBy: string;
+    } | null = null;
+
+    const updated = store.mutate((draft) => {
+      if (!Array.isArray(draft.upgradeRequests)) draft.upgradeRequests = [];
+      const target = draft.upgradeRequests.find((u) => u.id === req.params.id);
+      if (!target) return null;
+      target.status = parsed.data.status;
+      if (parsed.data.adminNote !== undefined) {
+        target.adminNote = parsed.data.adminNote || undefined;
+      }
+      if (parsed.data.paymentRef !== undefined) {
+        target.paymentRef = parsed.data.paymentRef || undefined;
+      }
+      target.updatedAt = now;
+
+      // Confirm WhatsApp payment & activate customer subscription permanently
+      if (parsed.data.status === 'activated') {
+        const days = target.billingCycle === 'yearly' ? 365 : 30;
+        const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+        const emailLower = target.email.toLowerCase();
+        const paymentRef = (parsed.data.paymentRef || target.paymentRef || `WA-${target.id}`).slice(0, 80);
+        target.paymentRef = paymentRef;
+
+        const customer = draft.users.find(
+          (u) =>
+            (target.customerId && u.id === target.customerId) ||
+            u.email.toLowerCase() === emailLower,
+        );
+
+        const grantId = `sub_${crypto.createHash('sha256').update(emailLower).digest('hex').slice(0, 20)}`;
+        subscriptionGrant = {
+          id: grantId,
+          customerEmail: emailLower,
+          planId: target.planId,
+          billingCycle: target.billingCycle,
+          status: 'active',
+          paymentMethod: 'whatsapp',
+          paymentRef,
+          amountInr: target.amountInr,
+          startedAt: now,
+          expiresAt,
+          updatedAt: now,
+          activatedBy: req.currentUser!.email,
+        };
+
+        if (customer) {
+          activatedForUser = customer.email;
+          const existingSub = draft.subscriptions.find(
+            (s) => s.customerId === customer.id || (s.customerEmail && s.customerEmail.toLowerCase() === emailLower),
+          );
+          if (existingSub) {
+            existingSub.customerId = customer.id;
+            existingSub.customerEmail = customer.email;
+            existingSub.planId = target.planId;
+            existingSub.billingCycle = target.billingCycle;
+            existingSub.status = 'active';
+            existingSub.paymentMethod = 'whatsapp';
+            existingSub.paymentRef = paymentRef;
+            existingSub.startedAt = now;
+            existingSub.expiresAt = expiresAt;
+            existingSub.updatedAt = now;
+          } else {
+            draft.subscriptions.unshift({
+              id: grantId,
+              customerId: customer.id,
+              customerEmail: customer.email,
+              planId: target.planId,
+              billingCycle: target.billingCycle,
+              status: 'active',
+              paymentMethod: 'whatsapp',
+              paymentRef,
+              startedAt: now,
+              expiresAt,
+              updatedAt: now,
+            });
+          }
+
+          // Record verified WhatsApp payment in ledger if not already recorded for this upgrade
+          const existingPay = draft.payments.find(
+            (p) => p.targetType === 'subscription' && p.targetId === target.id,
+          );
+          if (!existingPay) {
+            draft.payments.unshift({
+              id: `pay_${crypto.randomUUID().slice(0, 8)}`,
+              customerId: customer.id,
+              customerName: customer.fullName,
+              targetType: 'subscription',
+              targetId: target.id,
+              planId: target.planId,
+              billingCycle: target.billingCycle,
+              amountMinor: Math.max(0, Math.round(target.amountInr * 100)),
+              currency: 'INR',
+              method: 'whatsapp',
+              upiReference: paymentRef,
+              proofNote: parsed.data.adminNote || 'WhatsApp payment confirmed by admin',
+              status: 'verified',
+              reviewerId: req.currentUser!.id,
+              reviewerNote: parsed.data.adminNote || 'WhatsApp payment confirmed & plan activated',
+              history: [
+                {
+                  status: 'verified',
+                  at: now,
+                  actor: req.currentUser!.email,
+                  note: `WhatsApp payment confirmed (${paymentRef})`,
+                },
+              ],
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+
+          draft.notifications.unshift({
+            id: `ntf_${crypto.randomUUID().slice(0, 8)}`,
+            userId: customer.id,
+            category: 'subscription',
+            title: `${target.planId.toUpperCase()} Plan Activated`,
+            message: `Your WhatsApp payment (${paymentRef}) is confirmed. ${target.planId.toUpperCase()} (${target.billingCycle}) is now active.`,
+            read: false,
+            link: '/dashboard/subscription',
+            createdAt: now,
+          });
+
+          // Automatically generate customer invoice upon subscription activation
+          const payForInv = draft.payments.find(
+            (p) => p.targetType === 'subscription' && p.targetId === target.id,
+          );
+          if (payForInv) {
+            ensureInvoiceForPayment(draft, payForInv, { createdBy: req.currentUser!.email, notifyCustomer: true });
+          } else {
+            ensureInvoiceForUpgrade(draft, target, req.currentUser!.email);
+          }
+        } else {
+          ensureInvoiceForUpgrade(draft, target, req.currentUser!.email);
+        }
+      }
+      return target;
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Upgrade request not found.' });
+      return;
+    }
+
+    recordAudit(
+      req.currentUser!.id,
+      req.currentUser!.role,
+      `upgrade.${parsed.data.status}`,
+      'upgrade_request',
+      updated.id,
+      'success',
+      activatedForUser ? { activatedEmail: activatedForUser } : undefined,
+    );
+    res.json({ upgrade: updated, activatedForUser, subscriptionGrant });
   });
 
   router.post('/assistant/admin', requireAuth, requireAdmin(), async (req: AuthenticatedRequest, res) => {
@@ -2096,5 +3800,200 @@ export function createApiV1Router(): Router {
     res.json({ admins, availablePermissions: ALL_PERMISSIONS, defaultAdminPerms: ROLE_DEFAULT_PERMISSIONS.admin });
   });
 
+  registerGrowthRoutes(router, {
+    requireAuth,
+    requireAdmin,
+    sanitizeUser,
+    recordAudit,
+  });
+
+  registerInvoiceRoutes(router, {
+    requireAuth,
+    requireAdmin,
+    recordAudit,
+  });
+
   return router;
 }
+
+function sanitizeNfcLanding(input: unknown): DigitalCard['nfcLanding'] {
+  if (!input || typeof input !== 'object') return undefined;
+  const obj = input as Record<string, unknown>;
+  const allowedModes = new Set([
+    'standard',
+    'whatsapp',
+    'google_review',
+    'payment',
+    'catalogue',
+    'appointment',
+    'menu',
+  ]);
+  const mode = typeof obj.mode === 'string' && allowedModes.has(obj.mode)
+    ? (obj.mode as NonNullable<DigitalCard['nfcLanding']>['mode'])
+    : 'standard';
+  const cleanUrl = (v: unknown) =>
+    typeof v === 'string' && v.trim() && validateSafeUrl(v.trim()) ? v.trim().slice(0, 320) : undefined;
+  const cleanPaymentUrl = (v: unknown) =>
+    typeof v === 'string' && v.trim() && validatePaymentUrl(v.trim()) ? v.trim().slice(0, 320) : undefined;
+  return {
+    mode,
+    reviewUrl: cleanUrl(obj.reviewUrl),
+    paymentUrl: cleanPaymentUrl(obj.paymentUrl),
+    menuUrl: cleanUrl(obj.menuUrl),
+    catalogueUrl: cleanUrl(obj.catalogueUrl),
+    ctaLabel: typeof obj.ctaLabel === 'string' ? obj.ctaLabel.trim().slice(0, 48) : undefined,
+  };
+}
+
+function sanitizeContactInfo(
+  input: unknown,
+  fallback: ContactInformation,
+): ContactInformation {
+  const obj = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const hasKey = (key: string) => Object.prototype.hasOwnProperty.call(obj, key);
+  const cleanStr = (key: string, prev: string, maxLen: number) => {
+    if (!hasKey(key)) return prev;
+    return typeof obj[key] === 'string' ? obj[key].trim().slice(0, maxLen) : '';
+  };
+  const cleanUrl = (key: string, prev?: string) => {
+    if (!hasKey(key)) return prev || '';
+    const raw = typeof obj[key] === 'string' ? obj[key].trim().slice(0, 320) : '';
+    return raw && validateSafeUrl(raw) ? raw : '';
+  };
+  const cleanPayment = (key: string, prev?: string) => {
+    if (!hasKey(key)) return prev || '';
+    const raw = typeof obj[key] === 'string' ? obj[key].trim().slice(0, 320) : '';
+    return raw && validatePaymentUrl(raw) ? raw : '';
+  };
+  const cleanUpi = (key: string, prev?: string) => {
+    if (!hasKey(key)) return prev || '';
+    const raw = typeof obj[key] === 'string' ? obj[key].trim().slice(0, 96) : '';
+    return raw && isValidUpiId(raw) ? raw : '';
+  };
+  return {
+    phone: cleanStr('phone', fallback.phone || '', 32),
+    whatsapp: cleanStr('whatsapp', fallback.whatsapp || '', 32),
+    email: cleanStr('email', fallback.email || '', 120),
+    website: cleanUrl('website', fallback.website),
+    googleReviewUrl: cleanUrl('googleReviewUrl', fallback.googleReviewUrl),
+    paytmLink: cleanPayment('paytmLink', fallback.paytmLink),
+    upiId: cleanUpi('upiId', fallback.upiId),
+    googleMapsUrl: cleanUrl('googleMapsUrl', fallback.googleMapsUrl),
+    storeUrl: cleanUrl('storeUrl', fallback.storeUrl),
+    bookingUrl: cleanUrl('bookingUrl', fallback.bookingUrl),
+    catalogueUrl: cleanUrl('catalogueUrl', fallback.catalogueUrl),
+    menuUrl: cleanUrl('menuUrl', fallback.menuUrl),
+  };
+}
+
+function sanitizeCardType(input: unknown): CardType {
+  return input === 'personal' ? 'personal' : 'business';
+}
+
+function sanitizeVisibility(val: unknown, fallback: PersonalFieldVisibility = 'public'): PersonalFieldVisibility {
+  return val === 'public' || val === 'masked' || val === 'pin_locked' || val === 'hidden'
+    ? val
+    : fallback;
+}
+
+function isAllowedDocImageUrl(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const trimmed = normalizeImageDataUrlPrefix(val);
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:image/') && trimmed.length <= 28 * 1024 * 1024) return true;
+  if (trimmed.startsWith('/assets/') && !trimmed.includes('..') && trimmed.length <= 512) return true;
+  return validateSafeUrl(trimmed);
+}
+
+function sanitizePersonalInfo(
+  input: unknown,
+  existing?: PersonalCardInfo,
+): PersonalCardInfo | undefined {
+  if (!input || typeof input !== 'object') return existing;
+  const obj = input as Record<string, unknown>;
+  const out: PersonalCardInfo = {
+    hideAllSensitive: Boolean(obj.hideAllSensitive),
+    organDonor: typeof obj.organDonor === 'boolean' ? obj.organDonor : existing?.organDonor,
+    visibility: {},
+  };
+
+  for (const field of PERSONAL_STRING_FIELDS) {
+    const raw = obj[field];
+    if (typeof raw === 'string') {
+      const maxLen = field === 'homeAddress' || field === 'homeAddressHi' || field === 'allergies' || field === 'medicalConditions' || field === 'medications'
+        ? 300
+        : 80;
+      const trimmed = raw.trim().slice(0, maxLen);
+      if (trimmed) out[field] = trimmed;
+    }
+  }
+
+  if (obj.visibility && typeof obj.visibility === 'object') {
+    for (const [k, v] of Object.entries(obj.visibility as Record<string, unknown>)) {
+      if (k.length <= 48) {
+        out.visibility![k] = sanitizeVisibility(v);
+      }
+    }
+  }
+
+  if (Array.isArray(obj.emergencyContacts)) {
+    const contacts: PersonalEmergencyContact[] = [];
+    for (const item of obj.emergencyContacts.slice(0, 6)) {
+      if (!item || typeof item !== 'object') continue;
+      const c = item as Record<string, unknown>;
+      const phone = typeof c.phone === 'string' ? c.phone.trim().slice(0, 24) : '';
+      const name = typeof c.name === 'string' ? c.name.trim().slice(0, 60) : '';
+      if (!phone && !name) continue;
+      contacts.push({
+        id: typeof c.id === 'string' && c.id.trim() ? c.id.trim().slice(0, 40) : `ec_${crypto.randomUUID().slice(0, 8)}`,
+        name: name || 'Emergency Contact',
+        relation: typeof c.relation === 'string' ? c.relation.trim().slice(0, 40) : 'Family',
+        phone,
+        visible: c.visible !== false,
+      });
+    }
+    out.emergencyContacts = contacts;
+  }
+
+  if (Array.isArray(obj.documents)) {
+    const docs: PersonalDocumentPhoto[] = [];
+    for (const item of obj.documents.slice(0, 8)) {
+      if (!item || typeof item !== 'object') continue;
+      const d = item as Record<string, unknown>;
+      const normalizedDocUrl = normalizeImageDataUrlPrefix(typeof d.imageUrl === 'string' ? d.imageUrl : '');
+      if (!isAllowedDocImageUrl(normalizedDocUrl)) continue;
+      docs.push({
+        id: typeof d.id === 'string' && d.id.trim() ? d.id.trim().slice(0, 40) : `doc_${crypto.randomUUID().slice(0, 8)}`,
+        label: typeof d.label === 'string' ? d.label.trim().slice(0, 60) : 'ID Document',
+        imageUrl: normalizedDocUrl,
+        visibility: sanitizeVisibility(d.visibility, 'pin_locked'),
+      });
+    }
+    out.documents = docs;
+  }
+
+  // Handle Emergency / Verification PIN securely (scrypt-hashed, never stored plaintext)
+  if (obj.clearEmergencyPin === true) {
+    out.emergencyPinHash = undefined;
+    out.hasEmergencyPin = false;
+  } else if (typeof obj.newEmergencyPin === 'string' && /^\d{4,6}$/.test(obj.newEmergencyPin.trim())) {
+    out.emergencyPinHash = hashPassword(obj.newEmergencyPin.trim());
+    out.hasEmergencyPin = true;
+  } else if (existing?.emergencyPinHash) {
+    out.emergencyPinHash = existing.emergencyPinHash;
+    out.hasEmergencyPin = true;
+  } else {
+    out.hasEmergencyPin = false;
+  }
+
+  return out;
+}
+
+function formatOwnerCard(card: DigitalCard): DigitalCard {
+  if (!card.personalInfo) return card;
+  return {
+    ...card,
+    personalInfo: stripPersonalPinHash(card.personalInfo),
+  };
+}
+

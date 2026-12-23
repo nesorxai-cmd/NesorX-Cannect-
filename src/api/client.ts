@@ -1,15 +1,27 @@
 import type {
+  AiBioAnalysisResult,
+  BillingCycle,
   CardMessage,
+  CardType,
   DigitalCard,
+  InvoiceRecord,
+  InvoiceSettings,
+  InvoiceTemplateId,
   NotificationItem,
   OrderRecord,
   PaymentRecord,
+  PlanId,
   ProductItem,
   SubscriptionPlan,
   SubscriptionRecord,
   SupportTicket,
+  UpgradeRequest,
   UserAccount,
   AuditLogEntry,
+  CrmIntegrationSettings,
+  CrmLead,
+  PermissionKey,
+  TeamTemplate,
 } from '../types';
 
 // Keep custom session token strictly in JS memory (never localStorage/sessionStorage).
@@ -72,16 +84,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ idToken }),
     }),
-  bootstrapAdmin: (body: {
-    fullName: string;
-    email: string;
-    password: string;
-    bootstrapToken?: string;
-  }) =>
-    request<{ user: UserAccount; token?: string }>('/api/v1/auth/bootstrap-admin', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
   logout: () => request<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' }),
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     request<{ ok: boolean }>('/api/v1/auth/change-password', {
@@ -94,14 +96,30 @@ export const api = {
   getPlans: () => request<{ plans: SubscriptionPlan[] }>('/api/v1/public/plans'),
   getProducts: () => request<{ products: ProductItem[] }>('/api/v1/public/products'),
   getSamples: () => request<{ cards: DigitalCard[] }>('/api/v1/public/samples'),
-  getPublicCard: (slug: string) => request<{ card: DigitalCard }>(`/api/v1/public/cards/${encodeURIComponent(slug)}`),
+  getPublicCard: (slug: string, opts?: { soft?: boolean }) =>
+    request<{ card: DigitalCard | null; found?: boolean; reason?: 'not_found' | 'private' | 'expired' }>(
+      `/api/v1/public/cards/${encodeURIComponent(slug)}${opts?.soft ? '?soft=1' : ''}`,
+    ),
   trackCardEvent: (slug: string, event: string) =>
     request<{ ok: boolean }>(`/api/v1/public/cards/${encodeURIComponent(slug)}/track`, {
       method: 'POST',
       body: JSON.stringify({ event }),
     }).catch(() => ({ ok: false })),
   askCardAssistant: (slug: string, message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>) =>
-    request<{ reply: string }>(`/api/v1/public/cards/${encodeURIComponent(slug)}/assistant`, {
+    request<{
+      reply: string;
+      messageSent?: boolean;
+      savedMessage?: {
+        id: string;
+        cardId: string;
+        cardSlug: string;
+        cardTitle: string;
+        senderName: string;
+        senderPhone: string;
+        senderEmail?: string;
+        message: string;
+      };
+    }>(`/api/v1/public/cards/${encodeURIComponent(slug)}/assistant`, {
       method: 'POST',
       body: JSON.stringify({ message, history }),
     }),
@@ -113,6 +131,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  unlockPersonalCard: (slug: string, pin: string) =>
+    request<{ ok: boolean; personalInfo: import('../types').PersonalCardInfo }>(
+      `/api/v1/public/cards/${encodeURIComponent(slug)}/unlock-personal`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ pin }),
+      },
+    ),
   submitUpgradeInquiry: (body: {
     name: string;
     email: string;
@@ -121,7 +147,7 @@ export const api = {
     billingCycle: 'monthly' | 'yearly';
     note?: string;
   }) =>
-    request<{ ok: boolean; referenceId: string }>('/api/v1/public/upgrade-inquiry', {
+    request<{ ok: boolean; referenceId: string; request?: UpgradeRequest }>('/api/v1/public/upgrade-inquiry', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -155,12 +181,41 @@ export const api = {
       body: JSON.stringify({ message, history }),
     }),
   getMyCards: () => request<{ cards: DigitalCard[] }>('/api/v1/cards'),
-  checkSlug: (slug: string, excludeId?: string) =>
-    request<{ available: boolean; normalized: string; reason?: string }>(
-      `/api/v1/cards/check-slug/${encodeURIComponent(slug)}${excludeId ? `?excludeId=${encodeURIComponent(excludeId)}` : ''}`,
-    ),
+  checkSlug: (slug: string, excludeId?: string, cardType?: CardType) => {
+    const params = new URLSearchParams();
+    if (excludeId) params.set('excludeId', excludeId);
+    if (cardType) params.set('cardType', cardType);
+    const qs = params.toString();
+    return request<{ available: boolean; normalized: string; reason?: string }>(
+      `/api/v1/cards/check-slug/${encodeURIComponent(slug)}${qs ? `?${qs}` : ''}`,
+    );
+  },
   createCard: (body: Partial<DigitalCard>) =>
     request<{ card: DigitalCard }>('/api/v1/cards', { method: 'POST', body: JSON.stringify(body) }),
+  createPairedCard: (id: string) =>
+    request<{ card: DigitalCard; alreadyExists: boolean }>(
+      `/api/v1/cards/${encodeURIComponent(id)}/create-paired`,
+      { method: 'POST' },
+    ),
+  analyzeBio: (body: {
+    cardType: CardType;
+    fullName?: string;
+    jobTitle?: string;
+    businessName?: string;
+    tagline?: string;
+    category?: string;
+    services?: string[];
+    location?: string;
+    currentBio?: string;
+    currentBioHi?: string;
+    tone: 'professional' | 'friendly' | 'crisp' | 'executive';
+    language: 'en' | 'hi' | 'bilingual' | 'hinglish';
+    focusNotes?: string;
+  }) =>
+    request<AiBioAnalysisResult>('/api/v1/ai/analyze-bio', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   updateCard: (id: string, body: Partial<DigitalCard> & { expectedVersion?: number }) =>
     request<{ card: DigitalCard }>(`/api/v1/cards/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -177,12 +232,71 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ cards }),
     }),
+  syncRestore: (payload: {
+    cards?: DigitalCard[];
+    cardMessages?: CardMessage[];
+    orders?: OrderRecord[];
+    supportTickets?: SupportTicket[];
+    upgradeRequests?: UpgradeRequest[];
+    users?: Array<Partial<UserAccount> & { uid?: string }>;
+    subscriptionGrants?: Array<{
+      id: string;
+      customerEmail: string;
+      planId: PlanId;
+      billingCycle: BillingCycle;
+      status: 'active' | 'expired' | 'cancelled';
+      paymentMethod?: 'whatsapp' | 'manual_upi';
+      paymentRef?: string;
+      amountInr?: number;
+      startedAt?: string;
+      expiresAt?: string;
+      activatedBy?: string;
+      updatedAt?: string;
+    }>;
+  }) =>
+    request<{
+      ok: boolean;
+      restored: {
+        cards: number;
+        messages: number;
+        orders: number;
+        tickets: number;
+        upgrades: number;
+        users?: number;
+        payments?: number;
+      };
+    }>('/api/v1/sync/restore', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   getMyOrders: () => request<{ orders: OrderRecord[] }>('/api/v1/orders'),
   createOrder: (body: { productId: string; quantity: number; shippingAddress: string; notes?: string; idempotencyKey?: string }) =>
     request<{ order: OrderRecord }>('/api/v1/orders', { method: 'POST', body: JSON.stringify(body) }),
 
   getMySubscription: () => request<{ subscriptions: SubscriptionRecord[]; current: SubscriptionRecord | null }>('/api/v1/subscriptions/me'),
+  syncSubscription: (grant: {
+    id: string;
+    customerEmail: string;
+    planId: SubscriptionRecord['planId'];
+    billingCycle: SubscriptionRecord['billingCycle'];
+    status: SubscriptionRecord['status'];
+    paymentMethod?: 'manual_upi' | 'whatsapp' | 'trial';
+    paymentRef?: string;
+    startedAt: string;
+    expiresAt: string;
+    updatedAt: string;
+  }) =>
+    request<{ subscription: SubscriptionRecord }>('/api/v1/subscriptions/sync', {
+      method: 'POST',
+      body: JSON.stringify({ grant }),
+    }),
+  startPlanTrial: (planId: 'pro' | 'business' | 'premium') =>
+    request<{ subscription: SubscriptionRecord; user: UserAccount }>('/api/v1/subscriptions/trial', {
+      method: 'POST',
+      body: JSON.stringify({ planId }),
+    }),
+  getMyUpgrades: () => request<{ upgrades: UpgradeRequest[] }>('/api/v1/upgrades/me'),
   getMyPayments: () => request<{ payments: PaymentRecord[] }>('/api/v1/payments'),
   submitManualUpi: (body: {
     targetType: 'subscription' | 'order';
@@ -221,6 +335,35 @@ export const api = {
         createdAt: string;
       }>;
     }>('/api/v1/admin/inquiries'),
+  getAdminUpgrades: () =>
+    request<{ upgrades: UpgradeRequest[] }>('/api/v1/admin/upgrades'),
+  updateAdminUpgradeStatus: (
+    id: string,
+    status: UpgradeRequest['status'],
+    adminNote?: string,
+    paymentRef?: string,
+  ) =>
+    request<{
+      upgrade: UpgradeRequest;
+      activatedForUser?: string | null;
+      subscriptionGrant?: {
+        id: string;
+        customerEmail: string;
+        planId: SubscriptionRecord['planId'];
+        billingCycle: SubscriptionRecord['billingCycle'];
+        status: 'active';
+        paymentMethod: 'whatsapp';
+        paymentRef?: string;
+        amountInr: number;
+        startedAt: string;
+        expiresAt: string;
+        updatedAt: string;
+        activatedBy: string;
+      } | null;
+    }>(`/api/v1/admin/upgrades/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, adminNote, paymentRef }),
+    }),
   askWebsiteAssistant: (message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>) =>
     request<{ reply: string }>('/api/v1/public/assistant', {
       method: 'POST',
@@ -238,15 +381,33 @@ export const api = {
       orders: { total: number; pending: number; delivered: number };
       subscriptions: { active: number; expired: number };
       financials: {
+        subscriptionRevenueMinor?: number;
+        orderRevenueMinor?: number;
         verifiedRevenueMinor: number;
         refundedMinor: number;
         netRecordedRevenueMinor: number;
         pendingPaymentValueMinor: number;
+        pendingUpgradeValueMinor?: number;
         pendingReviewCount: number;
+        pendingUpgradesCount?: number;
+        lastSyncedAt?: string;
       };
       recentAuditLogs: AuditLogEntry[];
     }>('/api/v1/admin/overview'),
-  getAdminCustomers: () => request<{ customers: UserAccount[] }>('/api/v1/admin/customers'),
+  getAdminCustomers: () =>
+    request<{
+      customers: Array<
+        UserAccount & {
+          cardCount?: number;
+          publishedCardCount?: number;
+          orderCount?: number;
+          upgradeCount?: number;
+          planId?: PlanId;
+          subscriptionStatus?: string;
+          subscriptionExpiresAt?: string;
+        }
+      >;
+    }>('/api/v1/admin/customers'),
   updateCustomerStatus: (id: string, status: 'active' | 'suspended') =>
     request<{ customer: UserAccount }>(`/api/v1/admin/customers/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
@@ -292,6 +453,191 @@ export const api = {
   updateAdminSettings: (body: Record<string, unknown>) =>
     request<{ settings: Record<string, unknown> }>('/api/v1/admin/settings', {
       method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  // CRM Leads & AI Networking
+  getLeads: () =>
+    request<{
+      leads: CrmLead[];
+      summary: {
+        total: number;
+        hot: number;
+        warm: number;
+        cold: number;
+        overdue: number;
+        dueToday: number;
+        whatsappTotal: number;
+        pipelineValueInr: number;
+        wonValueInr: number;
+      };
+    }>('/api/v1/leads'),
+  createLead: (body: Partial<CrmLead> & { name: string; phone: string }) =>
+    request<{ lead: CrmLead }>('/api/v1/leads', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateLead: (id: string, body: Partial<CrmLead>) =>
+    request<{ lead: CrmLead }>(`/api/v1/leads/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  trackLeadWhatsApp: (id: string) =>
+    request<{ lead: CrmLead }>(`/api/v1/leads/${encodeURIComponent(id)}/track-whatsapp`, {
+      method: 'POST',
+    }),
+  deleteLead: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/leads/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  scanBusinessCard: (body: { imageDataUrl?: string; hintText?: string }) =>
+    request<{
+      scanned: {
+        name: string;
+        company: string;
+        jobTitle: string;
+        phone: string;
+        whatsapp: string;
+        email: string;
+        website: string;
+        address: string;
+        engine: 'gemini_vision' | 'manual_fallback';
+      };
+    }>('/api/v1/leads/ai/scan-card', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  enrichLead: (id: string) =>
+    request<{ lead: CrmLead }>(`/api/v1/leads/${encodeURIComponent(id)}/ai/enrich`, {
+      method: 'POST',
+    }),
+  qualifyLead: (id: string) =>
+    request<{ lead: CrmLead }>(`/api/v1/leads/${encodeURIComponent(id)}/ai/qualify`, {
+      method: 'POST',
+    }),
+  generateLeadFollowUp: (
+    id: string,
+    body: { channel: 'whatsapp' | 'email' | 'sms'; lang: 'en' | 'hi' | 'hinglish' },
+  ) =>
+    request<{ draft: { subject?: string; body: string; engine: 'gemini' | 'template' } }>(
+      `/api/v1/leads/${encodeURIComponent(id)}/ai/followup`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+
+  // CRM Integrations (Zoho / HubSpot / Webhook)
+  getCrmIntegration: () => request<{ integration: CrmIntegrationSettings }>('/api/v1/integrations/crm'),
+  saveCrmIntegration: (body: {
+    provider: 'none' | 'zoho' | 'hubspot' | 'webhook';
+    webhookUrl: string;
+    autoSync: boolean;
+    portalId?: string;
+  }) =>
+    request<{ integration: CrmIntegrationSettings }>('/api/v1/integrations/crm', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  syncCrmIntegration: (leadIds?: string[]) =>
+    request<{ ok: boolean; synced: number; status: string }>('/api/v1/integrations/crm/sync', {
+      method: 'POST',
+      body: JSON.stringify({ leadIds }),
+    }),
+
+  // Enterprise Console
+  getEnterpriseOverview: () =>
+    request<{
+      admins: UserAccount[];
+      directory: Array<{
+        cardId: string;
+        slug: string;
+        fullName: string;
+        jobTitle: string;
+        department: string;
+        businessName: string;
+        email: string;
+        phone: string;
+        status: DigitalCard['status'];
+        templateId: DigitalCard['templateId'];
+        ownerEmail: string;
+        updatedAt: string;
+      }>;
+      teamTemplates: TeamTemplate[];
+      availablePermissions: PermissionKey[];
+      defaultAdminPermissions: PermissionKey[];
+    }>('/api/v1/admin/enterprise/overview'),
+  addEnterpriseAdmin: (body: {
+    fullName: string;
+    email: string;
+    password: string;
+    permissions?: PermissionKey[];
+  }) =>
+    request<{ admin: UserAccount }>('/api/v1/admin/enterprise/admins', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateEnterpriseAdminPermissions: (id: string, permissions: PermissionKey[]) =>
+    request<{ admin: UserAccount }>(
+      `/api/v1/admin/enterprise/admins/${encodeURIComponent(id)}/permissions`,
+      { method: 'PATCH', body: JSON.stringify({ permissions }) },
+    ),
+  createTeamTemplate: (body: Omit<TeamTemplate, 'id' | 'createdBy' | 'createdAt'>) =>
+    request<{ template: TeamTemplate }>('/api/v1/admin/team-templates', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteTeamTemplate: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/admin/team-templates/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  bulkCreateCards: (body: {
+    rows: Array<{
+      fullName: string;
+      jobTitle?: string;
+      department?: string;
+      phone?: string;
+      whatsapp?: string;
+      email?: string;
+      businessName?: string;
+      slug?: string;
+    }>;
+    teamTemplateId?: string;
+    publishImmediately?: boolean;
+  }) =>
+    request<{ createdCount: number; cards: DigitalCard[] }>('/api/v1/admin/cards/bulk', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // Automated Invoices & 10-Template Billing System
+  getPublicInvoiceSettings: () =>
+    request<{ settings: InvoiceSettings }>('/api/v1/public/invoice-settings'),
+  getMyInvoices: () =>
+    request<{ invoices: InvoiceRecord[]; settings: InvoiceSettings }>('/api/v1/invoices/me'),
+  getAdminInvoices: () =>
+    request<{ invoices: InvoiceRecord[]; settings: InvoiceSettings; backfilled: number }>('/api/v1/admin/invoices'),
+  updateInvoiceSettings: (body: Partial<InvoiceSettings> & { applyToExisting?: boolean }) =>
+    request<{ settings: InvoiceSettings; appliedCount: number }>('/api/v1/admin/invoice-settings', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  generateManualInvoice: (body: {
+    customerEmail: string;
+    customerName: string;
+    customerPhone?: string;
+    customerBusiness?: string;
+    customerAddress?: string;
+    customerGstin?: string;
+    itemDescription: string;
+    itemSubtext?: string;
+    qty: number;
+    unitPriceInr: number;
+    discountInr?: number;
+    paymentMethod: 'whatsapp' | 'manual_upi' | 'bank_transfer';
+    paymentRef?: string;
+    notes?: string;
+    templateId?: InvoiceTemplateId;
+  }) =>
+    request<{ invoice: InvoiceRecord }>('/api/v1/admin/invoices/generate', {
+      method: 'POST',
       body: JSON.stringify(body),
     }),
 };

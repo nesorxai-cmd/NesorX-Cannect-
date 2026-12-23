@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { api } from '../../api/client';
+import { saveUpgradeRequestToCloud } from '../../services/firestoreSync';
 import { BRAND_CONTACT } from '../../constants/plans';
 import type { BillingCycle, PlanId } from '../../types';
 
@@ -51,6 +52,22 @@ export function ContactUpgradeCard({
         billingCycle: cycle,
         note: note.trim() || undefined,
       });
+      const nowIso = new Date().toISOString();
+      void saveUpgradeRequestToCloud(
+        res.request || {
+          id: res.referenceId,
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          planId,
+          billingCycle: cycle,
+          amountInr,
+          note: note.trim() || undefined,
+          status: 'pending',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      );
       setReferenceId(res.referenceId);
       setNote('');
       onSubmitted?.(res.referenceId);
@@ -73,7 +90,7 @@ export function ContactUpgradeCard({
           </p>
         </div>
         <div className="text-left sm:text-right">
-          <p className="text-2xl font-bold tabular-nums text-[#FF4D00]">
+          <p className="text-2xl font-bold tabular-nums text-[#4F46E5] dark:text-[#818CF8]">
             ₹{amountInr.toLocaleString('en-IN')}
           </p>
           <p className="text-xs text-zinc-500">{cycle === 'yearly' ? 'per year' : 'per month'}</p>
@@ -84,9 +101,9 @@ export function ContactUpgradeCard({
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <a
           href={telHref}
-          className="flex min-h-[54px] items-center gap-3 rounded-xl border border-zinc-200 px-4 py-3 text-sm transition-colors hover:border-[#FF4D00] dark:border-white/10"
+          className="flex min-h-[54px] items-center gap-3 rounded-xl border border-zinc-200 px-4 py-3 text-sm transition-colors hover:border-[#4F46E5] dark:border-white/10"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF4D00]/10 text-[#FF4D00]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#4F46E5]/10 text-[#4F46E5] dark:text-[#818CF8]">
             <Phone className="h-4 w-4" />
           </div>
           <div className="min-w-0">
@@ -171,7 +188,7 @@ export function ContactUpgradeCard({
                 placeholder="Your name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#FF4D00] dark:border-white/10 dark:bg-[#09090B] dark:text-white"
+                className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#4F46E5] dark:border-white/10 dark:bg-[#090B12] dark:text-white"
               />
               <input
                 type="email"
@@ -179,7 +196,7 @@ export function ContactUpgradeCard({
                 placeholder="Email address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#FF4D00] dark:border-white/10 dark:bg-[#09090B] dark:text-white"
+                className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#4F46E5] dark:border-white/10 dark:bg-[#090B12] dark:text-white"
               />
               <input
                 type="tel"
@@ -188,7 +205,7 @@ export function ContactUpgradeCard({
                 placeholder="Mobile / WhatsApp number"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#FF4D00] dark:border-white/10 dark:bg-[#09090B] dark:text-white"
+                className="h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#4F46E5] dark:border-white/10 dark:bg-[#090B12] dark:text-white"
               />
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">
@@ -197,12 +214,12 @@ export function ContactUpgradeCard({
                 placeholder="Optional note (e.g. number of cards needed)"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                className="h-11 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#FF4D00] dark:border-white/10 dark:bg-[#09090B] dark:text-white"
+                className="h-11 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-900 outline-none focus:border-[#4F46E5] dark:border-white/10 dark:bg-[#090B12] dark:text-white"
               />
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-[44px] shrink-0 rounded-xl bg-[#FF4D00] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#E04400] disabled:opacity-60"
+                className="min-h-[44px] shrink-0 rounded-xl bg-[#4F46E5] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#4338CA] disabled:opacity-60"
               >
                 {submitting ? 'Sending...' : 'Request Callback'}
               </button>

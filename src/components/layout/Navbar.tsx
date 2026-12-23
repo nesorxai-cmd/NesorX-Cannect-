@@ -9,6 +9,7 @@ import { bindScrollProgressBar } from '../../animations/scrollAnimations';
 const NAV_LINKS = [
   { to: '/', label: 'Home' },
   { to: '/services', label: 'Services' },
+  { to: '/nfc-products', label: 'NFC Shop' },
   { to: '/pricing', label: 'Pricing' },
   { to: '/samples', label: 'Samples' },
   { to: '/about', label: 'About' },
@@ -52,8 +53,8 @@ export function Navbar() {
     <header
       className={`sticky top-0 z-40 border-b transition-colors duration-200 ${
         scrolled
-          ? 'border-zinc-200 bg-white/95 backdrop-blur-md dark:border-white/10 dark:bg-[#09090B]/95'
-          : 'border-zinc-200/70 bg-[#FAFAFA]/85 backdrop-blur-sm dark:border-white/[0.06] dark:bg-[#09090B]/85'
+          ? 'border-zinc-200 bg-white/95 backdrop-blur-md dark:border-white/10 dark:bg-[#090B12]/95'
+          : 'border-zinc-200/70 bg-[#FAFAFA]/85 backdrop-blur-sm dark:border-white/[0.06] dark:bg-[#090B12]/85'
       }`}
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
@@ -66,8 +67,8 @@ export function Navbar() {
           <span>NESORX</span>
         </Link>
 
-        {/* Zone 2: 5 concise single-line text links */}
-        <nav aria-label="Main navigation" className="hidden md:flex items-center gap-7">
+        {/* Zone 2: concise single-line text links */}
+        <nav aria-label="Main navigation" className="hidden md:flex items-center gap-6">
           {NAV_LINKS.map((link) => {
             const active = location.pathname === link.to;
             return (
@@ -84,7 +85,7 @@ export function Navbar() {
                 {active && (
                   <motion.span
                     layoutId="nav-active-underline"
-                    className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[#FF4D00]"
+                    className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[#4F46E5]"
                   />
                 )}
               </Link>
@@ -96,7 +97,7 @@ export function Navbar() {
         <div className="flex items-center gap-3 shrink-0">
           <Link
             to={primaryCtaTarget}
-            className="hidden md:inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#FF4D00] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#E04400] whitespace-nowrap shrink-0"
+            className="hidden md:inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#4338CA] whitespace-nowrap shrink-0"
           >
             {primaryCtaLabel}
           </Link>
@@ -117,7 +118,7 @@ export function Navbar() {
       <div
         ref={progressRef}
         aria-hidden="true"
-        className="h-[2px] w-full origin-left scale-x-0 bg-[#FF4D00]"
+        className="h-[2px] w-full origin-left scale-x-0 bg-[#4F46E5]"
       />
 
       {/* Mobile Drawer */}
@@ -127,7 +128,7 @@ export function Navbar() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden border-t border-black/10 bg-white px-4 py-4 md:hidden dark:border-white/10 dark:bg-[#0C0C0D]"
+            className="overflow-hidden border-t border-black/10 bg-white px-4 py-4 md:hidden dark:border-white/10 dark:bg-[#090B12]"
           >
             <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
               {NAV_LINKS.map((link) => (
@@ -147,7 +148,7 @@ export function Navbar() {
               </Link>
               <Link
                 to={primaryCtaTarget}
-                className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#FF4D00] px-4 py-2.5 text-sm font-semibold text-white"
+                className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white"
               >
                 {primaryCtaLabel}
               </Link>

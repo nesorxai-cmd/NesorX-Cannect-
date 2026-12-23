@@ -6,13 +6,13 @@ export function LegalPage({ type }: { type: 'privacy' | 'terms' }) {
   return (
     <PageTransition>
       <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
-        <p className="font-mono-data text-xs font-semibold uppercase tracking-widest text-[#FF4D00]">
+        <p className="font-mono-data text-xs font-semibold uppercase tracking-widest text-[#4F46E5] dark:text-[#818CF8]">
           Legal & Governance
         </p>
         <h1 className="mt-2 text-3xl font-extrabold text-zinc-900 dark:text-white">
           {type === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
         </h1>
-        <div className="mt-6 space-y-4 rounded-2xl border border-black/10 bg-white p-6 text-sm leading-relaxed text-zinc-600 dark:border-white/10 dark:bg-[#151518] dark:text-zinc-400">
+        <div className="mt-6 space-y-4 rounded-2xl border border-black/10 bg-white p-6 text-sm leading-relaxed text-zinc-600 dark:border-white/10 dark:bg-[#111524] dark:text-zinc-400">
           {type === 'privacy' ? (
             <>
               <p>
@@ -48,14 +48,14 @@ export function NotFoundPage() {
   return (
     <PageTransition>
       <div className="mx-auto flex max-w-xl flex-col items-center px-4 py-24 text-center">
-        <span className="font-mono-data text-sm font-bold text-[#FF4D00]">404</span>
+        <span className="font-mono-data text-sm font-bold text-[#4F46E5] dark:text-[#818CF8]">404</span>
         <h1 className="mt-2 text-3xl font-extrabold text-zinc-900 dark:text-white">Page Not Found</h1>
         <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
           The route you requested does not exist or has moved.
         </p>
         <Link
           to="/"
-          className="mt-6 rounded-xl bg-[#FF4D00] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#E04400]"
+          className="mt-6 rounded-xl bg-[#4F46E5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#4338CA]"
         >
           Back to Home
         </Link>

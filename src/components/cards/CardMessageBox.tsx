@@ -190,7 +190,7 @@ export function CardMessageBox({
               placeholder={isHindi ? 'आपका नाम *' : 'Your name *'}
               value={senderName}
               onChange={(e) => setSenderName(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#FF4D00]/40"
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/40"
             />
             <input
               type="tel"
@@ -200,7 +200,7 @@ export function CardMessageBox({
               placeholder={isHindi ? 'मोबाइल / WhatsApp नंबर *' : 'Phone / WhatsApp number *'}
               value={senderPhone}
               onChange={(e) => setSenderPhone(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#FF4D00]/40"
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/40"
             />
             <input
               type="email"
@@ -208,7 +208,7 @@ export function CardMessageBox({
               placeholder={isHindi ? 'ईमेल (वैकल्पिक)' : 'Email (optional)'}
               value={senderEmail}
               onChange={(e) => setSenderEmail(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#FF4D00]/40"
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/40"
             />
             <textarea
               required
@@ -218,7 +218,7 @@ export function CardMessageBox({
               placeholder={isHindi ? 'अपना संदेश लिखें... *' : 'Write your message... *'}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#FF4D00]/40 resize-none"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-current/15 bg-transparent text-sm placeholder:opacity-65 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/40 resize-none"
             />
             <button
               type="submit"

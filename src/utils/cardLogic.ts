@@ -70,6 +70,51 @@ export function formatSafeExternalUrl(url: string): string {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
+export function isValidUpiId(upiId: string): boolean {
+  if (!upiId) return false;
+  return /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z][a-zA-Z0-9]{1,31}$/.test(upiId.trim());
+}
+
+export function buildUpiPaymentHref(upiId: string, payeeName?: string): string {
+  const cleaned = upiId.trim();
+  if (!isValidUpiId(cleaned)) return '';
+  const params = new URLSearchParams({
+    pa: cleaned,
+    cu: 'INR',
+  });
+  const safeName = (payeeName || '').trim().slice(0, 60);
+  if (safeName) params.set('pn', safeName);
+  return `upi://pay?${params.toString()}`;
+}
+
+export function validatePaymentUrl(url: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (/^(javascript|vbscript|data):/i.test(trimmed)) return false;
+  if (/^upi:\/\/pay\?/i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const pa = parsed.searchParams.get('pa') || '';
+      return parsed.protocol === 'upi:' && isValidUpiId(pa);
+    } catch {
+      return false;
+    }
+  }
+  return validateSafeUrl(trimmed);
+}
+
+export function formatSafePaymentUrl(url?: string, upiId?: string, payeeName?: string): string {
+  const trimmed = (url || '').trim();
+  if (trimmed && validatePaymentUrl(trimmed)) {
+    if (/^upi:\/\/pay\?/i.test(trimmed)) return trimmed;
+    return formatSafeExternalUrl(trimmed);
+  }
+  if (upiId && isValidUpiId(upiId)) {
+    return buildUpiPaymentHref(upiId, payeeName);
+  }
+  return '';
+}
+
 export function escapeVCardValue(val: string): string {
   return val
     .replace(/\\/g, '\\\\')

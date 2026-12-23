@@ -18,6 +18,28 @@ async function startServer() {
   // Mount versioned REST API
   app.use('/api/v1', createApiV1Router());
 
+  // Return clean JSON 404 for unknown API paths instead of SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Global Express error handler (malformed JSON, payload too large, unexpected errors)
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const e = err as { status?: number; type?: string; message?: string } | null;
+    if (e?.type === 'entity.parse.failed' || (err instanceof SyntaxError && e?.status === 400)) {
+      res.status(400).json({ error: 'Invalid JSON request payload.' });
+      return;
+    }
+    if (e?.type === 'entity.too.large' || e?.status === 413) {
+      res.status(413).json({ error: 'Uploaded payload is too large. Please resize images and try again.' });
+      return;
+    }
+    console.error('Unhandled server error:', e?.message || String(err));
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'An unexpected server error occurred. Please try again.' });
+    }
+  });
+
   if (!isProd) {
     const vite = await createViteServer({
       server: { middlewareMode: true },

@@ -5,29 +5,30 @@
    NESORX CONNECT CARD — DESIGN TOKENS & MOTION SYSTEM
    ========================================================================== */
 :root {
-  /* Brand Tokens */
-  --nx-obsidian: #0C0C0D;
-  --nx-surface-dark: #151518;
-  --nx-surface-elevated: #1C1C21;
+  /* Brand Tokens — Executive Indigo + Teal + Obsidian Midnight */
+  --nx-obsidian: #090B12;
+  --nx-surface-dark: #111524;
+  --nx-surface-elevated: #171C30;
   --nx-white: #FFFFFF;
-  --nx-accent: #FF4D00;
-  --nx-accent-hover: #E04400;
-  --nx-accent-glow: rgba(255, 77, 0, 0.22);
+  --nx-accent: #4F46E5;
+  --nx-accent-hover: #4338CA;
+  --nx-accent-secondary: #0D9488;
+  --nx-accent-glow: rgba(79, 70, 229, 0.25);
 
   /* Light Theme Semantic Tokens */
-  --nx-bg: #F6F6F7;
+  --nx-bg: #F8FAFC;
   --nx-bg-secondary: #FFFFFF;
   --nx-surface: #FFFFFF;
-  --nx-text: #0C0C0D;
-  --nx-text-muted: #52525B;
-  --nx-border: rgba(12, 12, 13, 0.1);
-  --nx-border-strong: rgba(12, 12, 13, 0.18);
+  --nx-text: #0F172A;
+  --nx-text-muted: #475569;
+  --nx-border: rgba(15, 23, 42, 0.1);
+  --nx-border-strong: rgba(15, 23, 42, 0.18);
 
   /* Semantic Status */
-  --nx-success: #16A34A;
+  --nx-success: #059669;
   --nx-warning: #D97706;
   --nx-error: #DC2626;
-  --nx-info: #2563EB;
+  --nx-info: #4F46E5;
 
   /* Typography */
   --nx-font-display: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
@@ -49,13 +50,13 @@
 }
 
 .dark {
-  --nx-bg: #0C0C0D;
-  --nx-bg-secondary: #151518;
-  --nx-surface: #151518;
-  --nx-text: #FFFFFF;
-  --nx-text-muted: #A1A1AA;
-  --nx-border: rgba(255, 255, 255, 0.09);
-  --nx-border-strong: rgba(255, 255, 255, 0.18);
+  --nx-bg: #090B12;
+  --nx-bg-secondary: #111524;
+  --nx-surface: #111524;
+  --nx-text: #F8FAFC;
+  --nx-text-muted: #94A3B8;
+  --nx-border: rgba(148, 163, 184, 0.14);
+  --nx-border-strong: rgba(148, 163, 184, 0.26);
 }
 
 @layer base {
@@ -193,5 +194,27 @@ html:not(.dark) .nx-grid-bg {
     border: 1px solid #d4d4d8 !important;
     break-inside: avoid;
     margin: 0 auto !important;
+  }
+  body.printing-invoice * {
+    visibility: hidden;
+  }
+  body.printing-invoice .print-invoice-area,
+  body.printing-invoice .print-invoice-area * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body.printing-invoice .print-invoice-area {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    z-index: 99999 !important;
   }
 }

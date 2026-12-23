@@ -7,7 +7,7 @@ const SERVICES = [
   {
     icon: Layers,
     title: '01. 3D Interactive Digital Business Cards',
-    desc: 'Custom `/card/:slug` identity pages with 15 responsive layouts, Hindi & English rendering, Save Contact vCard downloads, and real-time updates.',
+    desc: 'Custom /card/:slug identity pages with 30 responsive templates, Hindi & English rendering, Save Contact vCard downloads, and real-time updates.',
     tag: 'Included in Digital Plans',
   },
   {
@@ -41,7 +41,7 @@ export function ServicesPage() {
     <PageTransition>
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
-          <p className="font-mono-data text-xs font-semibold uppercase tracking-widest text-[#FF4D00]">
+          <p className="font-mono-data text-xs font-semibold uppercase tracking-widest text-[#4F46E5] dark:text-[#818CF8]">
             Services
           </p>
           <h1 className="mt-2 text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-white">
@@ -57,10 +57,10 @@ export function ServicesPage() {
             const Icon = svc.icon;
             return (
               <ScrollReveal key={svc.title} delay={idx * 0.06}>
-                <div className="flex h-full flex-col justify-between rounded-2xl border border-black/10 bg-white p-7 transition-transform hover:-translate-y-1 dark:border-white/10 dark:bg-[#151518]">
+                <div className="flex h-full flex-col justify-between rounded-2xl border border-black/10 bg-white p-7 transition-transform hover:-translate-y-1 dark:border-white/10 dark:bg-[#111524]">
                   <div>
                     <div className="flex items-center justify-between">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FF4D00]/10 text-[#FF4D00]">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#4F46E5]/10 text-[#4F46E5] dark:text-[#818CF8]">
                         <Icon className="h-5 w-5" />
                       </div>
                       <span className="font-mono-data text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -74,10 +74,10 @@ export function ServicesPage() {
                   </div>
                   <div className="mt-6">
                     <Link
-                      to="/pricing"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FF4D00] hover:underline"
+                      to={idx === 2 || idx === 3 ? '/nfc-products' : '/pricing'}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4F46E5] dark:text-[#818CF8] hover:underline"
                     >
-                      <span>View Pricing & Ordering</span>
+                      <span>{idx === 2 || idx === 3 ? 'Explore Smart NFC Products' : 'View Pricing & Ordering'}</span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>

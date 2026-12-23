@@ -79,7 +79,7 @@ function createFrontTexture(
   canvas.width = 1280;
   canvas.height = 800;
   const ctx = canvas.getContext('2d')!;
-  const accent = props.accentColor || '#FF4D00';
+  const accent = props.accentColor || '#4F46E5';
 
   // Deep brushed titanium-obsidian base gradient
   const grad = ctx.createLinearGradient(0, 0, 1280, 800);
@@ -92,9 +92,9 @@ function createFrontTexture(
 
   // Subtle ambient orange spotlight top-right
   const glow = ctx.createRadialGradient(1080, 120, 20, 1080, 120, 520);
-  glow.addColorStop(0, 'rgba(255, 77, 0, 0.22)');
-  glow.addColorStop(0.55, 'rgba(255, 77, 0, 0.05)');
-  glow.addColorStop(1, 'rgba(255, 77, 0, 0)');
+  glow.addColorStop(0, 'rgba(79, 70, 229, 0.22)');
+  glow.addColorStop(0.55, 'rgba(79, 70, 229, 0.05)');
+  glow.addColorStop(1, 'rgba(79, 70, 229, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, 1280, 800);
 
@@ -137,7 +137,7 @@ function createFrontTexture(
   drawRoundedRect(ctx, 64, 84, 54, 54, 14);
   ctx.fillStyle = '#18181D';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 77, 0, 0.55)';
+  ctx.strokeStyle = 'rgba(79, 70, 229, 0.55)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -260,7 +260,7 @@ function createBackTexture(
   canvas.width = 1280;
   canvas.height = 800;
   const ctx = canvas.getContext('2d')!;
-  const accent = props.accentColor || '#FF4D00';
+  const accent = props.accentColor || '#4F46E5';
 
   const grad = ctx.createLinearGradient(0, 0, 1280, 800);
   grad.addColorStop(0, '#09090B');
@@ -472,10 +472,10 @@ export function Interactive3DCard(props: Interactive3DCardProps) {
     });
     rimGeo.center();
     const rimMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(propsRef.current.accentColor || '#FF4D00'),
+      color: new THREE.Color(propsRef.current.accentColor || '#4F46E5'),
       metalness: 0.78,
       roughness: 0.22,
-      emissive: new THREE.Color(propsRef.current.accentColor || '#FF4D00'),
+      emissive: new THREE.Color(propsRef.current.accentColor || '#4F46E5'),
       emissiveIntensity: 0.16,
     });
     const rimMesh = new THREE.Mesh(rimGeo, rimMat);
@@ -766,17 +766,17 @@ export function Interactive3DCard(props: Interactive3DCardProps) {
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              'radial-gradient(circle at 55% 45%, rgba(255,77,0,0.16) 0%, rgba(255,255,255,0.03) 38%, rgba(0,0,0,0) 70%)',
+              'radial-gradient(circle at 55% 45%, rgba(79, 70, 229,0.16) 0%, rgba(255,255,255,0.03) 38%, rgba(0,0,0,0) 70%)',
           }}
         />
 
         {webglUnavailable ? (
           <div className="relative z-10 flex h-full w-full flex-col justify-between p-6 text-white">
             <div className="flex items-center justify-between">
-              <span className="font-mono-data text-xs tracking-wider text-[#FF4D00]">
+              <span className="font-mono-data text-xs tracking-wider text-[#4F46E5] dark:text-[#818CF8]">
                 NESORX CONNECT CARD
               </span>
-              <Wifi className="h-5 w-5 text-[#FF4D00]" />
+              <Wifi className="h-5 w-5 text-[#4F46E5] dark:text-[#818CF8]" />
             </div>
             <div>
               <p className="text-xl font-bold">{props.fullName}</p>
@@ -807,14 +807,14 @@ export function Interactive3DCard(props: Interactive3DCardProps) {
 
         {nfcSimulating && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-            <div className="h-24 w-24 rounded-full border-2 border-[#FF4D00] animate-nx-nfc-ripple" />
+            <div className="h-24 w-24 rounded-full border-2 border-[#4F46E5] animate-nx-nfc-ripple" />
           </div>
         )}
 
         {nfcConnected && (
           <div
             role="status"
-            className="absolute left-3 right-3 top-3 z-20 flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-[#0C0C0D]/95 px-3.5 py-2.5 text-xs text-white shadow-lg"
+            className="absolute left-3 right-3 top-3 z-20 flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-[#090B12]/95 px-3.5 py-2.5 text-xs text-white shadow-lg"
           >
             <div className="flex items-center gap-2 min-w-0">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -822,7 +822,7 @@ export function Interactive3DCard(props: Interactive3DCardProps) {
                 Tap preview connected: {props.businessName} ({props.fullName})
               </span>
             </div>
-            <span className="shrink-0 font-mono-data text-[11px] text-[#FF4D00]">
+            <span className="shrink-0 font-mono-data text-[11px] text-[#4F46E5] dark:text-[#818CF8]">
               Visual Simulation
             </span>
           </div>
@@ -835,16 +835,16 @@ export function Interactive3DCard(props: Interactive3DCardProps) {
           <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-2 text-xs font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-white/10 dark:bg-[#151518] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-2 text-xs font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-white/10 dark:bg-[#111524] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0"
           >
-            <RotateCw className="h-3.5 w-3.5 text-[#FF4D00]" />
+            <RotateCw className="h-3.5 w-3.5 text-[#4F46E5] dark:text-[#818CF8]" />
             {flipped ? 'Show Front' : 'Flip Card'}
           </button>
 
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-2 text-xs font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-white/10 dark:bg-[#151518] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-2 text-xs font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-white/10 dark:bg-[#111524] dark:text-white dark:hover:bg-white/10 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset View
@@ -855,7 +855,7 @@ export function Interactive3DCard(props: Interactive3DCardProps) {
           type="button"
           onClick={handleSimulateNfc}
           disabled={nfcSimulating}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#FF4D00] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#E04400] disabled:opacity-60 whitespace-nowrap shrink-0"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#4F46E5] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4338CA] disabled:opacity-60 whitespace-nowrap shrink-0"
         >
           <Smartphone className="h-3.5 w-3.5" />
           {nfcSimulating ? 'Connecting…' : 'Simulate NFC Tap'}

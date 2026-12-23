@@ -39,7 +39,7 @@ export function ContactPage() {
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
           <div className="lg:col-span-5">
-            <p className="font-mono-data text-xs font-semibold uppercase tracking-widest text-[#FF4D00]">
+            <p className="font-mono-data text-xs font-semibold uppercase tracking-widest text-[#4F46E5] dark:text-[#818CF8]">
               Contact Us
             </p>
             <h1 className="mt-2 text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-white">
@@ -50,9 +50,9 @@ export function ContactPage() {
             </p>
 
             <div className="mt-8 space-y-4">
-              <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#151518]">
+              <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#111524]">
                 <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
-                  <MapPin className="h-4 w-4 text-[#FF4D00]" />
+                  <MapPin className="h-4 w-4 text-[#4F46E5] dark:text-[#818CF8]" />
                   Office Address
                 </p>
                 <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
@@ -60,17 +60,17 @@ export function ContactPage() {
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#151518]">
+              <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#111524]">
                 <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
-                  <Mail className="h-4 w-4 text-[#FF4D00]" />
+                  <Mail className="h-4 w-4 text-[#4F46E5] dark:text-[#818CF8]" />
                   Email Support
                 </p>
-                <a href={`mailto:${BRAND_CONTACT.email}`} className="mt-1 block text-sm text-[#FF4D00] hover:underline">
+                <a href={`mailto:${BRAND_CONTACT.email}`} className="mt-1 block text-sm text-[#4F46E5] dark:text-[#818CF8] hover:underline">
                   {BRAND_CONTACT.email}
                 </a>
               </div>
 
-              <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#151518]">
+              <div className="rounded-2xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#111524]">
                 <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
                   <MessageCircle className="h-4 w-4 text-emerald-500" />
                   WhatsApp Direct
@@ -88,7 +88,7 @@ export function ContactPage() {
           </div>
 
           <div className="lg:col-span-7">
-            <div className="rounded-2xl border border-black/10 bg-white p-6 sm:p-8 dark:border-white/10 dark:bg-[#151518]">
+            <div className="rounded-2xl border border-black/10 bg-white p-6 sm:p-8 dark:border-white/10 dark:bg-[#111524]">
               {submittedRef ? (
                 <div className="py-8 text-center">
                   <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
@@ -101,7 +101,7 @@ export function ContactPage() {
                   <button
                     type="button"
                     onClick={() => setSubmittedRef('')}
-                    className="mt-6 rounded-xl bg-[#FF4D00] px-5 py-2.5 text-sm font-semibold text-white"
+                    className="mt-6 rounded-xl bg-[#4F46E5] px-5 py-2.5 text-sm font-semibold text-white"
                   >
                     Send Another Message
                   </button>
@@ -125,7 +125,7 @@ export function ContactPage() {
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                      className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                     />
                   </div>
 
@@ -140,7 +140,7 @@ export function ContactPage() {
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                       />
                     </div>
                     <div>
@@ -152,7 +152,7 @@ export function ContactPage() {
                         type="tel"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                       />
                     </div>
                   </div>
@@ -167,14 +167,14 @@ export function ContactPage() {
                       required
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-black/15 bg-transparent p-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                      className="mt-1.5 w-full rounded-xl border border-black/15 bg-transparent p-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#FF4D00] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#E04400] disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#4F46E5] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#4338CA] disabled:opacity-60"
                   >
                     <Send className="h-4 w-4" />
                     {submitting ? 'Sending…' : 'Send Message'}

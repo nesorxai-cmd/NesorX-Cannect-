@@ -4,7 +4,11 @@ import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 import { signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 import { api, setSessionToken } from '../api/client';
 import { auth, googleProvider, mapFirebaseAuthError } from '../lib/firebase';
-import { syncUserProfileToCloud } from '../services/firestoreSync';
+import {
+  clearAutoRestoreSession,
+  runFullAutoRestoreForUser,
+  syncUserProfileToCloud,
+} from '../services/firestoreSync';
 import type { UserAccount } from '../types';
 
 export interface ToastMessage {
@@ -34,7 +38,6 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserAccount | null>(null);
-  const [hasSuperAdmin, setHasSuperAdmin] = useState(true);
   const [googleAuthEnabled, setGoogleAuthEnabled] = useState(true);
   const [authLoading, setAuthLoading] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -70,7 +73,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refreshAuth = useCallback(async () => {
     try {
       const res = await api.me();
-      setHasSuperAdmin(res.hasSuperAdmin);
       if (typeof res.googleAuthEnabled === 'boolean') {
         setGoogleAuthEnabled(res.googleAuthEnabled);
       }
@@ -79,6 +81,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setUser(res.user);
         if (auth.currentUser && auth.currentUser.emailVerified) {
           void syncUserProfileToCloud(res.user);
+          void runFullAutoRestoreForUser(res.user);
         }
         return;
       }
@@ -93,6 +96,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setSessionToken(exchanged.token || null);
           setUser(exchanged.user);
           void syncUserProfileToCloud(exchanged.user);
+          void runFullAutoRestoreForUser(exchanged.user);
           return;
         } catch {
           // Clear stale client Firebase state silently
@@ -119,8 +123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSessionToken(res.token || null);
       setUser(res.user);
       void syncUserProfileToCloud(res.user);
-      const me = await api.me().catch(() => null);
-      if (me) setHasSuperAdmin(me.hasSuperAdmin);
+      void runFullAutoRestoreForUser(res.user, true);
       return res.user;
     } catch (err) {
       throw new Error(mapFirebaseAuthError(err));
@@ -128,6 +131,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    clearAutoRestoreSession();
     await Promise.allSettled([api.logout(), firebaseSignOut(auth)]);
     setSessionToken(null);
     setUser(null);
@@ -149,7 +153,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     <AppContext.Provider
       value={{
         user,
-        hasSuperAdmin,
+        hasSuperAdmin: true,
         googleAuthEnabled,
         authLoading,
         refreshAuth,
@@ -177,11 +181,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
               initial={{ opacity: 0, y: 12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-black/10 bg-white px-4 py-3 text-sm text-zinc-900 shadow-lg dark:border-white/15 dark:bg-[#151518] dark:text-white"
+              className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-black/10 bg-white px-4 py-3 text-sm text-zinc-900 shadow-lg dark:border-white/15 dark:bg-[#111524] dark:text-white"
             >
               {t.type === 'success' && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />}
               {t.type === 'error' && <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />}
-              {t.type === 'info' && <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D00]" />}
+              {t.type === 'info' && <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" />}
               <span className="flex-1 leading-snug">{t.message}</span>
               <button
                 type="button"

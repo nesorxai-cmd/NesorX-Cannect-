@@ -57,7 +57,7 @@ export function Preloader({ onComplete }: PreloaderProps) {
         <motion.div
           initial={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } }}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0C0C0D] text-white"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#090B12] text-white"
           aria-live="polite"
           aria-label="Loading NesorX Connect Card"
         >
@@ -69,7 +69,7 @@ export function Preloader({ onComplete }: PreloaderProps) {
           >
             <svg viewBox="0 0 128 128" className="h-14 w-14" fill="none" aria-hidden="true">
               <rect width="128" height="128" rx="28" fill="#151518" />
-              <rect x="6" y="6" width="116" height="116" rx="24" stroke="#FF4D00" strokeOpacity="0.45" strokeWidth="2" />
+              <rect x="6" y="6" width="116" height="116" rx="24" stroke="#4F46E5" strokeOpacity="0.45" strokeWidth="2" />
               <motion.path
                 d="M34 90V38L66 76V38"
                 stroke="#FFFFFF"
@@ -82,7 +82,7 @@ export function Preloader({ onComplete }: PreloaderProps) {
               />
               <motion.path
                 d="M78 44C88.5 52 94 60 94 64C94 68 88.5 76 78 84"
-                stroke="#FF4D00"
+                stroke="#4F46E5"
                 strokeWidth="8"
                 strokeLinecap="round"
                 initial={{ pathLength: 0 }}
@@ -96,7 +96,7 @@ export function Preloader({ onComplete }: PreloaderProps) {
             </div>
             <div className="h-1 w-48 overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full bg-[#FF4D00] transition-all duration-75"
+                className="h-full bg-[#4F46E5] transition-all duration-75"
                 style={{ width: `${progress}%` }}
               />
             </div>

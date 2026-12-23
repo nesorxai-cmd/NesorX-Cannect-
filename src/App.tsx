@@ -9,6 +9,7 @@ import { Footer } from './components/layout/Footer';
 import { WebsiteAssistantFab } from './components/ui/WebsiteAssistantFab';
 import { HomePage } from './pages/public/HomePage';
 import { ServicesPage } from './pages/public/ServicesPage';
+import { NfcProductsPage } from './pages/public/NfcProductsPage';
 import { PricingPage } from './pages/public/PricingPage';
 import { SamplesPage } from './pages/public/SamplesPage';
 import { AboutPage } from './pages/public/AboutPage';
@@ -17,7 +18,6 @@ import { FaqPage } from './pages/public/FaqPage';
 import { LegalPage, NotFoundPage } from './pages/public/LegalPage';
 import { PublicCardPage } from './pages/public/PublicCardPage';
 import {
-  AdminBootstrapPage,
   ForgotPasswordPage,
   LoginPage,
   SignupPage,
@@ -32,7 +32,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (authLoading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF4D00] border-t-transparent" />
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#4F46E5] border-t-transparent" />
       </div>
     );
   }
@@ -43,20 +43,17 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 function RequireAdmin({ children }: { children: ReactNode }) {
-  const { user, authLoading, hasSuperAdmin } = useApp();
+  const { user, authLoading } = useApp();
   const location = useLocation();
 
   if (authLoading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF4D00] border-t-transparent" />
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#4F46E5] border-t-transparent" />
       </div>
     );
   }
   if (!user) {
-    if (!hasSuperAdmin) {
-      return <Navigate to="/admin/setup" replace />;
-    }
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
   if (user.role !== 'admin' && user.role !== 'super_admin') {
@@ -105,6 +102,7 @@ function AppShell() {
           <Routes location={location} key={location.pathname.split('/')[1] || 'home'}>
             <Route path="/" element={<HomePage />} />
             <Route path="/services" element={<ServicesPage />} />
+            <Route path="/nfc-products" element={<NfcProductsPage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/samples" element={<SamplesPage />} />
             <Route path="/about" element={<AboutPage />} />
@@ -117,7 +115,7 @@ function AppShell() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/admin/setup" element={<AdminBootstrapPage />} />
+            <Route path="/admin/setup" element={<Navigate to="/login" replace />} />
 
             <Route
               path="/dashboard/*"

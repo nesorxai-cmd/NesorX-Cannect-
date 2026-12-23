@@ -50,11 +50,11 @@ export function NfcSetupModal({ open, onClose, slug, title }: NfcSetupModalProps
             animate="visible"
             exit="exit"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-6 text-zinc-900 shadow-2xl dark:border-white/15 dark:bg-[#151518] dark:text-white"
+            className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-6 text-zinc-900 shadow-2xl dark:border-white/15 dark:bg-[#111524] dark:text-white"
           >
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FF4D00]/10 text-[#FF4D00]">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#4F46E5]/10 text-[#4F46E5] dark:text-[#818CF8]">
                   <Wifi className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
@@ -79,14 +79,14 @@ export function NfcSetupModal({ open, onClose, slug, title }: NfcSetupModalProps
                 <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
                   Canonical NFC URL
                 </p>
-                <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-black/10 bg-zinc-50 p-2.5 dark:border-white/10 dark:bg-[#0C0C0D]">
+                <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-black/10 bg-zinc-50 p-2.5 dark:border-white/10 dark:bg-[#090B12]">
                   <code className="flex-1 min-w-0 truncate font-mono-data text-xs text-zinc-700 dark:text-zinc-200">
                     {canonicalUrl}
                   </code>
                   <button
                     type="button"
                     onClick={handleCopy}
-                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-[#FF4D00] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#E04400]"
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-[#4F46E5] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4338CA]"
                   >
                     {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                     {copied ? 'Copied' : 'Copy'}

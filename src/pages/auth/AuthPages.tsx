@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Eye, EyeOff, Lock, ShieldAlert, ArrowRight, Loader2 } from 'lucide-react';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { Eye, EyeOff, Lock, ArrowRight, Loader2 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useApp } from '../../contexts/AppContext';
 import { PageTransition } from '../../components/animations/PageTransition';
@@ -44,9 +44,9 @@ function GoogleSignInButton({
       type="button"
       onClick={onClick}
       disabled={disabled || loading}
-      className="inline-flex min-h-[46px] w-full items-center justify-center gap-3 rounded-xl border border-black/15 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-900 shadow-xs transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D00]/60 disabled:opacity-60 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
+      className="inline-flex min-h-[46px] w-full items-center justify-center gap-3 rounded-xl border border-black/15 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-900 shadow-xs transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/60 disabled:opacity-60 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
     >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin text-[#FF4D00]" /> : <GoogleLogo />}
+      {loading ? <Loader2 className="h-4 w-4 animate-spin text-[#4F46E5] dark:text-[#818CF8]" /> : <GoogleLogo />}
       <span>{loading ? 'Connecting to Google…' : label}</span>
     </button>
   );
@@ -55,7 +55,7 @@ function GoogleSignInButton({
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { setAuthSession, signInWithGoogle, googleAuthEnabled, notify, hasSuperAdmin } = useApp();
+  const { setAuthSession, signInWithGoogle, googleAuthEnabled, notify } = useApp();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -113,8 +113,8 @@ export function LoginPage() {
   return (
     <PageTransition>
       <div className="mx-auto max-w-md px-4 py-16">
-        <div className="rounded-2xl border border-black/10 bg-white p-7 shadow-sm dark:border-white/10 dark:bg-[#151518]">
-          <div className="flex items-center gap-2 text-[#FF4D00]">
+        <div className="rounded-2xl border border-black/10 bg-white p-7 shadow-sm dark:border-white/10 dark:bg-[#111524]">
+          <div className="flex items-center gap-2 text-[#4F46E5] dark:text-[#818CF8]">
             <Lock className="h-4 w-4" />
             <span className="font-mono-data text-xs font-semibold uppercase tracking-wider">Sign In</span>
           </div>
@@ -161,7 +161,7 @@ export function LoginPage() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
               />
             </div>
 
@@ -170,7 +170,7 @@ export function LoginPage() {
                 <label htmlFor="login-password" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Password
                 </label>
-                <Link to="/forgot-password" className="text-xs text-[#FF4D00] hover:underline">
+                <Link to="/forgot-password" className="text-xs text-[#4F46E5] dark:text-[#818CF8] hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -182,7 +182,7 @@ export function LoginPage() {
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-black/15 bg-transparent pl-3.5 pr-10 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                  className="h-11 w-full rounded-xl border border-black/15 bg-transparent pl-3.5 pr-10 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                 />
                 <button
                   type="button"
@@ -198,7 +198,7 @@ export function LoginPage() {
             <button
               type="submit"
               disabled={loading || googleLoading}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#FF4D00] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#E04400] disabled:opacity-60"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#4338CA] disabled:opacity-60"
             >
               <span>{loading ? 'Signing in…' : 'Sign In with Email'}</span>
               <ArrowRight className="h-4 w-4" />
@@ -207,27 +207,10 @@ export function LoginPage() {
 
           <p className="mt-5 text-center text-xs text-zinc-500">
             New to NESORX?{' '}
-            <Link to="/signup" state={from ? { from } : undefined} className="font-semibold text-[#FF4D00] hover:underline">
+            <Link to="/signup" state={from ? { from } : undefined} className="font-semibold text-[#4F46E5] dark:text-[#818CF8] hover:underline">
               Create a free account
             </Link>
           </p>
-
-          {!hasSuperAdmin && (
-            <div className="mt-5 rounded-xl border border-[#FF4D00]/30 bg-[#FF4D00]/10 p-3.5 text-xs">
-              <p className="font-semibold text-zinc-900 dark:text-white">
-                First-Run Platform Setup Available
-              </p>
-              <p className="mt-1 text-zinc-600 dark:text-zinc-300">
-                No Super Admin account has been claimed yet.
-              </p>
-              <Link
-                to="/admin/setup"
-                className="mt-2 inline-flex items-center gap-1 font-semibold text-[#FF4D00] hover:underline"
-              >
-                Claim Super Admin Console →
-              </Link>
-            </div>
-          )}
         </div>
       </div>
     </PageTransition>
@@ -251,7 +234,13 @@ export function SignupPage() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const [searchParams] = useSearchParams();
   const from = (location.state as { from?: string } | null)?.from;
+  const trialParam = searchParams.get('trial');
+  const postSignupDest =
+    trialParam && ['pro', 'business', 'premium'].includes(trialParam)
+      ? `/dashboard/subscription?plan=${trialParam}`
+      : from || '/dashboard';
 
   const handleGoogleSignIn = async () => {
     setError('');
@@ -265,10 +254,8 @@ export function SignupPage() {
         signedInUser.email.trim().toLowerCase() === 'nesorx.ai@gmail.com';
       if (isAdmin) {
         navigate('/admin', { replace: true });
-      } else if (from) {
-        navigate(from, { replace: true });
       } else {
-        navigate('/dashboard', { replace: true });
+        navigate(postSignupDest, { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign up with Google.');
@@ -304,9 +291,13 @@ export function SignupPage() {
         acceptTerms: true,
       });
       setAuthSession(res.user, res.token ?? null);
-      notify('Account created with 60-day Free trial.', 'success');
-      if (from) navigate(from, { replace: true });
-      else navigate('/dashboard', { replace: true });
+      notify(
+        trialParam && ['pro', 'business', 'premium'].includes(trialParam)
+          ? `Account created! Activate your 2-day ${trialParam.toUpperCase()} free trial below.`
+          : 'Account created with 60-day Free trial.',
+        'success',
+      );
+      navigate(postSignupDest, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create account.');
     } finally {
@@ -317,8 +308,8 @@ export function SignupPage() {
   return (
     <PageTransition>
       <div className="mx-auto max-w-lg px-4 py-14">
-        <div className="rounded-2xl border border-black/10 bg-white p-7 shadow-sm dark:border-white/10 dark:bg-[#151518]">
-          <p className="font-mono-data text-xs font-semibold uppercase tracking-wider text-[#FF4D00]">
+        <div className="rounded-2xl border border-black/10 bg-white p-7 shadow-sm dark:border-white/10 dark:bg-[#111524]">
+          <p className="font-mono-data text-xs font-semibold uppercase tracking-wider text-[#4F46E5] dark:text-[#818CF8]">
             Create Account
           </p>
           <h1 className="mt-2 text-2xl font-bold text-zinc-900 dark:text-white">
@@ -365,7 +356,7 @@ export function SignupPage() {
                   autoComplete="name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                 />
               </div>
               <div>
@@ -377,7 +368,7 @@ export function SignupPage() {
                   type="text"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                 />
               </div>
             </div>
@@ -394,7 +385,7 @@ export function SignupPage() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                 />
               </div>
               <div>
@@ -407,7 +398,7 @@ export function SignupPage() {
                   autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                 />
               </div>
             </div>
@@ -426,7 +417,7 @@ export function SignupPage() {
                     autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-black/15 bg-transparent pl-3.5 pr-10 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                    className="h-11 w-full rounded-xl border border-black/15 bg-transparent pl-3.5 pr-10 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                   />
                   <button
                     type="button"
@@ -450,7 +441,7 @@ export function SignupPage() {
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#4F46E5] dark:border-white/15"
                 />
               </div>
             </div>
@@ -460,19 +451,19 @@ export function SignupPage() {
                 type="checkbox"
                 checked={acceptTerms}
                 onChange={(e) => setAcceptTerms(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[#FF4D00]"
+                className="mt-0.5 h-4 w-4 accent-[#4F46E5]"
               />
               <span>
                 I agree to the{' '}
-                <Link to="/terms" className="text-[#FF4D00] underline">Terms & Conditions</Link> and{' '}
-                <Link to="/privacy" className="text-[#FF4D00] underline">Privacy Policy</Link>.
+                <Link to="/terms" className="text-[#4F46E5] dark:text-[#818CF8] underline">Terms & Conditions</Link> and{' '}
+                <Link to="/privacy" className="text-[#4F46E5] dark:text-[#818CF8] underline">Privacy Policy</Link>.
               </span>
             </label>
 
             <button
               type="submit"
               disabled={loading || googleLoading}
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#FF4D00] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#E04400] disabled:opacity-60"
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#4338CA] disabled:opacity-60"
             >
               {loading ? 'Creating Account…' : 'Create Account'}
             </button>
@@ -480,7 +471,7 @@ export function SignupPage() {
 
           <p className="mt-5 text-center text-xs text-zinc-500">
             Already registered?{' '}
-            <Link to="/login" state={from ? { from } : undefined} className="font-semibold text-[#FF4D00] hover:underline">
+            <Link to="/login" state={from ? { from } : undefined} className="font-semibold text-[#4F46E5] dark:text-[#818CF8] hover:underline">
               Sign in
             </Link>
           </p>
@@ -494,7 +485,7 @@ export function ForgotPasswordPage() {
   return (
     <PageTransition>
       <div className="mx-auto max-w-md px-4 py-16">
-        <div className="rounded-2xl border border-black/10 bg-white p-7 dark:border-white/10 dark:bg-[#151518]">
+        <div className="rounded-2xl border border-black/10 bg-white p-7 dark:border-white/10 dark:bg-[#111524]">
           <h1 className="text-xl font-bold text-zinc-900 dark:text-white">Password Recovery</h1>
           <p className="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
             Automated password-reset email delivery requires an external SMTP / Supabase Auth provider to be configured. Signed-in users can rotate their password anytime from Account Security.
@@ -504,7 +495,7 @@ export function ForgotPasswordPage() {
           </p>
           <Link
             to="/login"
-            className="mt-6 inline-flex min-h-[42px] items-center rounded-xl bg-[#FF4D00] px-4 py-2 text-xs font-semibold text-white"
+            className="mt-6 inline-flex min-h-[42px] items-center rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white"
           >
             Back to Sign In
           </Link>
@@ -514,127 +505,3 @@ export function ForgotPasswordPage() {
   );
 }
 
-export function AdminBootstrapPage() {
-  const navigate = useNavigate();
-  const { hasSuperAdmin, setAuthSession, refreshAuth, notify } = useApp();
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [bootstrapToken, setBootstrapToken] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  if (hasSuperAdmin) {
-    return (
-      <PageTransition>
-        <div className="mx-auto max-w-md px-4 py-16">
-          <div className="rounded-2xl border border-black/10 bg-white p-7 text-center dark:border-white/10 dark:bg-[#151518]">
-            <ShieldAlert className="mx-auto h-10 w-10 text-[#FF4D00]" />
-            <h1 className="mt-3 text-xl font-bold">Super Admin Already Configured</h1>
-            <p className="mt-2 text-sm text-zinc-500">
-              First-run bootstrap is permanently locked. Sign in with your administrator credentials.
-            </p>
-            <Link to="/login" className="mt-5 inline-flex rounded-xl bg-[#FF4D00] px-5 py-2.5 text-sm font-semibold text-white">
-              Go to Login
-            </Link>
-          </div>
-        </div>
-      </PageTransition>
-    );
-  }
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      const res = await api.bootstrapAdmin({ fullName, email, password, bootstrapToken: bootstrapToken || undefined });
-      setAuthSession(res.user, res.token ?? null);
-      await refreshAuth();
-      notify('Super Admin initialized.', 'success');
-      navigate('/admin', { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Bootstrap failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <PageTransition>
-      <div className="mx-auto max-w-md px-4 py-16">
-        <div className="rounded-2xl border border-black/10 bg-white p-7 dark:border-white/10 dark:bg-[#151518]">
-          <p className="font-mono-data text-xs font-semibold uppercase tracking-wider text-[#FF4D00]">
-            One-Time Bootstrap
-          </p>
-          <h1 className="mt-2 text-2xl font-bold text-zinc-900 dark:text-white">
-            Initialize Super Admin
-          </h1>
-          <p className="mt-1 text-xs text-zinc-500">
-            This endpoint locks permanently after the first Super Admin is created.
-          </p>
-
-          {error && (
-            <div role="alert" className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-500">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <div>
-              <label htmlFor="adm-name" className="block text-xs font-medium">Full Name *</label>
-              <input
-                id="adm-name"
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="mt-1 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
-              />
-            </div>
-            <div>
-              <label htmlFor="adm-email" className="block text-xs font-medium">Admin Email *</label>
-              <input
-                id="adm-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
-              />
-            </div>
-            <div>
-              <label htmlFor="adm-pw" className="block text-xs font-medium">Password (8+ chars) *</label>
-              <input
-                id="adm-pw"
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
-              />
-            </div>
-            <div>
-              <label htmlFor="adm-tok" className="block text-xs font-medium">Bootstrap Token (if set in env)</label>
-              <input
-                id="adm-tok"
-                type="password"
-                value={bootstrapToken}
-                onChange={(e) => setBootstrapToken(e.target.value)}
-                className="mt-1 h-11 w-full rounded-xl border border-black/15 bg-transparent px-3.5 text-sm outline-none focus:border-[#FF4D00] dark:border-white/15"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="min-h-[44px] w-full rounded-xl bg-[#FF4D00] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#E04400] disabled:opacity-60"
-            >
-              {loading ? 'Creating…' : 'Create Super Admin'}
-            </button>
-          </form>
-        </div>
-      </div>
-    </PageTransition>
-  );
-}

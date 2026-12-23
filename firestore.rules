@@ -75,7 +75,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerUid', 'ownerEmail', 'appOwnerId', 'slug', 'title',
           'status', 'isPublic', 'templateId', 'language',
-          'profile', 'business', 'contact', 'socialLinks', 'sections', 'theme',
+          'profile', 'business', 'contact', 'socialLinks', 'sections', 'services', 'gallery', 'agentConfig', 'cardType', 'linkedCardId', 'department', 'personalInfo', 'nfcLanding', 'theme',
           'hasProfileAsset', 'hasCoverAsset', 'hasLogoAsset',
           'version', 'analytics', 'createdAtIso', 'updatedAtIso', 'createdAt', 'updatedAt'
         ])
@@ -95,6 +95,14 @@ service cloud.firestore {
         && data.contact is map
         && data.socialLinks is list && data.socialLinks.size() <= 30
         && data.sections is list && data.sections.size() <= 30
+        && (!('services' in data) || (data.services is list && data.services.size() <= 30))
+        && (!('gallery' in data) || (data.gallery is list && data.gallery.size() <= 24))
+        && (!('agentConfig' in data) || data.agentConfig is map)
+        && (!('cardType' in data) || data.cardType in ['business', 'personal'])
+        && (!('linkedCardId' in data) || (data.linkedCardId is string && data.linkedCardId.size() <= 128))
+        && (!('department' in data) || (data.department is string && data.department.size() <= 60))
+        && (!('personalInfo' in data) || data.personalInfo is map)
+        && (!('nfcLanding' in data) || data.nfcLanding is map)
         && data.theme is map
         && (!('hasProfileAsset' in data) || data.hasProfileAsset is bool)
         && (!('hasCoverAsset' in data) || data.hasCoverAsset is bool)
@@ -107,11 +115,16 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAssetSlot(slot) {
+      return slot in ['profile', 'cover', 'logo']
+        || (slot is string && slot.size() >= 5 && slot.size() <= 64 && slot.matches('^(gallery|service)_[a-zA-Z0-9_-]+$'));
+    }
+
     function isValidCardAsset(data, slot, expectedOwnerUid) {
       return data.keys().hasAll(['slot', 'ownerUid', 'dataUrl', 'updatedAt'])
         && data.keys().hasOnly(['slot', 'ownerUid', 'dataUrl', 'updatedAt'])
         && data.slot == slot
-        && slot in ['profile', 'cover', 'logo']
+        && isValidAssetSlot(slot)
         && data.ownerUid == expectedOwnerUid
         && data.dataUrl is string
         && data.dataUrl.size() >= 24
@@ -211,6 +224,58 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUpgradeRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'name', 'email', 'phone', 'planId', 'billingCycle',
+          'amountInr', 'status', 'createdAtIso', 'updatedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'customerId', 'name', 'email', 'phone', 'planId', 'billingCycle',
+          'amountInr', 'note', 'status', 'paymentRef', 'adminNote', 'createdAtIso', 'updatedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.id == requestId
+        && (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 128))
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 4 && data.email.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24
+        && data.planId in ['pro', 'business', 'premium']
+        && data.billingCycle in ['monthly', 'yearly']
+        && data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 10000000
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.status in ['pending', 'contacted', 'activated', 'cancelled']
+        && (!('paymentRef' in data) || (data.paymentRef is string && data.paymentRef.size() <= 80))
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64
+        && data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionGrant(data, grantId) {
+      return data.keys().hasAll([
+          'id', 'customerEmail', 'planId', 'billingCycle', 'status',
+          'paymentMethod', 'startedAt', 'expiresAt', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'customerEmail', 'planId', 'billingCycle', 'status',
+          'paymentMethod', 'paymentRef', 'amountInr', 'startedAt', 'expiresAt',
+          'activatedBy', 'updatedAtIso', 'updatedAt'
+        ])
+        && data.id == grantId
+        && data.customerEmail is string && data.customerEmail.size() >= 4 && data.customerEmail.size() <= 120
+        && data.planId in ['free', 'pro', 'business', 'premium']
+        && data.billingCycle in ['monthly', 'yearly']
+        && data.status in ['active', 'expired', 'cancelled']
+        && data.paymentMethod in ['manual_upi', 'whatsapp']
+        && (!('paymentRef' in data) || (data.paymentRef is string && data.paymentRef.size() <= 80))
+        && (!('amountInr' in data) || (data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 10000000))
+        && data.startedAt is string && data.startedAt.size() >= 1 && data.startedAt.size() <= 64
+        && data.expiresAt is string && data.expiresAt.size() >= 1 && data.expiresAt.size() <= 64
+        && (!('activatedBy' in data) || (data.activatedBy is string && data.activatedBy.size() <= 120))
+        && data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
     // ── Connectivity Probe (non-sensitive, non-existent doc) ──────────
     match /test/connection {
       allow get, list, write: if false;
@@ -266,7 +331,7 @@ service cloud.firestore {
           ])) ||
           (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
             'slug', 'title', 'status', 'isPublic', 'templateId', 'language',
-            'profile', 'business', 'contact', 'socialLinks', 'sections', 'theme',
+            'profile', 'business', 'contact', 'socialLinks', 'sections', 'services', 'gallery', 'agentConfig', 'cardType', 'linkedCardId', 'department', 'personalInfo', 'nfcLanding', 'theme',
             'hasProfileAsset', 'hasCoverAsset', 'hasLogoAsset',
             'version', 'analytics', 'updatedAtIso', 'updatedAt'
           ]))
@@ -275,10 +340,10 @@ service cloud.firestore {
         && isSignedIn()
         && (existing().ownerUid == request.auth.uid || isAdmin());
 
-      // ── Card Media Assets (compressed base64 slots) ─────────────────
+      // ── Card Media Assets (compressed base64 slots: profile, cover, logo, gallery_*, service_*) ──
       match /assets/{slot} {
         allow get: if isValidId(cardId)
-          && slot in ['profile', 'cover', 'logo']
+          && isValidAssetSlot(slot)
           && exists(/databases/$(database)/documents/cards/$(cardId))
           && (
             (getCard(cardId).data.status == 'published' && getCard(cardId).data.isPublic == true) ||
@@ -291,14 +356,71 @@ service cloud.firestore {
             (isSignedIn() && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin()))
           );
         allow create, update: if isValidId(cardId)
-          && slot in ['profile', 'cover', 'logo']
+          && isValidAssetSlot(slot)
           && isSignedIn()
           && exists(/databases/$(database)/documents/cards/$(cardId))
           && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin())
           && isValidCardAsset(incoming(), slot, getCard(cardId).data.ownerUid)
           && incoming().updatedAt == request.time;
         allow delete: if isValidId(cardId)
-          && slot in ['profile', 'cover', 'logo']
+          && isValidAssetSlot(slot)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin());
+      }
+
+      // ── Strictly Owner-Only Private Personal Card Backup (hidden fields, never public) ──
+      match /private_backup/{docKey} {
+        allow get, list: if isValidId(cardId)
+          && docKey == 'personal'
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && getCard(cardId).data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(cardId)
+          && docKey == 'personal'
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && getCard(cardId).data.ownerUid == request.auth.uid
+          && incoming().keys().hasAll(['ownerUid', 'personalInfo', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerUid', 'personalInfo', 'updatedAt'])
+          && incoming().ownerUid == request.auth.uid
+          && incoming().personalInfo is map
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(cardId)
+          && docKey == 'personal'
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin());
+      }
+
+      // ── Strictly Owner-Only Private Document Photos (DL/RC/Aadhaar/Passport) ──
+      match /private_assets/{docId} {
+        allow get, list: if isValidId(cardId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && getCard(cardId).data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(cardId)
+          && isValidId(docId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/cards/$(cardId))
+          && getCard(cardId).data.ownerUid == request.auth.uid
+          && incoming().keys().hasAll(['docId', 'ownerUid', 'dataUrl', 'updatedAt'])
+          && incoming().keys().hasOnly(['docId', 'ownerUid', 'dataUrl', 'updatedAt'])
+          && incoming().docId == docId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().dataUrl is string
+          && incoming().dataUrl.size() >= 24
+          && incoming().dataUrl.size() <= 920000
+          && (
+            incoming().dataUrl[0:23] == 'data:image/jpeg;base64,' ||
+            incoming().dataUrl[0:22] == 'data:image/jpg;base64,' ||
+            incoming().dataUrl[0:22] == 'data:image/png;base64,' ||
+            incoming().dataUrl[0:23] == 'data:image/webp;base64,' ||
+            incoming().dataUrl[0:23] == 'data:image/avif;base64,'
+          )
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(cardId)
+          && isValidId(docId)
           && isSignedIn()
           && exists(/databases/$(database)/documents/cards/$(cardId))
           && (getCard(cardId).data.ownerUid == request.auth.uid || isAdmin());
@@ -378,6 +500,45 @@ service cloud.firestore {
         && (isAdmin() || existing().ownerUid == request.auth.uid)
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'replies', 'updatedAtIso', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // ── Plan Upgrade Requests (public create as pending, admin-only read/manage) ──
+    match /upgrade_requests/{requestId} {
+      allow get: if isValidId(requestId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(requestId)
+        && isValidUpgradeRequest(incoming(), requestId)
+        && incoming().status == 'pending'
+        && !('adminNote' in incoming())
+        && !('paymentRef' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidUpgradeRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentRef', 'adminNote', 'updatedAtIso', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // ── Admin-Confirmed Paid Subscription Grants (persistent across updates) ──
+    match /subscription_grants/{grantId} {
+      allow get: if isValidId(grantId) && isSignedIn() && (
+        resource == null ||
+        isAdmin() ||
+        existing().customerEmail == request.auth.token.email
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.customerEmail == request.auth.token.email
+      );
+      allow create, update: if isValidId(grantId)
+        && isAdmin()
+        && isValidSubscriptionGrant(incoming(), grantId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(grantId) && isAdmin();
     }
   }
 }

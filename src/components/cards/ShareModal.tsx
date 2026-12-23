@@ -67,7 +67,7 @@ export function ShareModal({
             animate="visible"
             exit="exit"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-6 text-zinc-900 shadow-2xl dark:border-white/15 dark:bg-[#151518] dark:text-white"
+            className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-6 text-zinc-900 shadow-2xl dark:border-white/15 dark:bg-[#111524] dark:text-white"
           >
             <div className="flex items-center justify-between">
               <h2 id="share-modal-title" className="text-lg font-bold">
@@ -83,7 +83,7 @@ export function ShareModal({
               </button>
             </div>
 
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-black/10 bg-zinc-50 p-2.5 dark:border-white/10 dark:bg-[#0C0C0D]">
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-black/10 bg-zinc-50 p-2.5 dark:border-white/10 dark:bg-[#090B12]">
               <input
                 type="text"
                 readOnly
@@ -94,7 +94,7 @@ export function ShareModal({
               <button
                 type="button"
                 onClick={handleCopy}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#FF4D00] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#E04400] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#4F46E5] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4338CA] whitespace-nowrap shrink-0"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {copied ? 'Copied' : 'Copy'}
@@ -117,7 +117,7 @@ export function ShareModal({
                 onClick={() => onTrack?.('share')}
                 className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-black/10 px-3 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-white/15 dark:hover:bg-white/10"
               >
-                <Mail className="h-4 w-4 text-[#FF4D00]" />
+                <Mail className="h-4 w-4 text-[#4F46E5] dark:text-[#818CF8]" />
                 Email
               </a>
               {!hideQrOption && onOpenQr && (

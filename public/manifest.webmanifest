@@ -4,8 +4,8 @@
   "description": "One Tap. One Scan. Your Complete Business Identity.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0C0C0D",
-  "theme_color": "#FF4D00",
+  "background_color": "#090B12",
+  "theme_color": "#4F46E5",
   "icons": [
     {
       "src": "/icon.svg",
